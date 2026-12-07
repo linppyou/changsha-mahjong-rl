@@ -1,0 +1,19 @@
+[package]
+name = "csmj_py"
+version = "0.1.0"
+edition = "2021"
+description = "PyO3 + NumPy Python bindings for csmj_core"
+
+[lib]
+name = "csmj_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+csmj_core = { path = "../csmj_core" }
+pyo3 = { version = "0.23", features = ["extension-module"] }
+numpy = "0.23"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
