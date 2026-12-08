@@ -558,6 +558,12 @@
     box-shadow: 0 12px 20px rgba(0,0,0,0.52), 0 0 0 2.5px var(--gold);
   }
   .tile.lg.disabled { opacity: 0.45; cursor: not-allowed; }
+  .tile.lg.discarding {
+    transform: translateY(-22px) scale(0.94);
+    opacity: 0.35;
+    pointer-events: none;
+    transition: transform 0.14s ease, opacity 0.14s ease;
+  }
   .tile.lg.drawn-gap { margin-left: 14px; }
   .tile.lg.hint-pick {
     box-shadow: 0 0 0 3px var(--cyan), 0 0 16px rgba(56, 189, 248, 0.88);
@@ -1601,12 +1607,66 @@ function makeTileEl(t, sizeCls, extraCls = "") {
 function relBaseSeat() { return viewerSeat >= 0 ? viewerSeat : 0; }
 function relToSeat(rel) { return (relBaseSeat() + rel) % 4; }
 
-async function fetchState() {
+let lastRenderedKey = "";
+let stateFetchInFlight = false;
+let sseSource = null;
+let sseConnected = false;
+
+function disconnectStream() {
+  if (sseSource) {
+    try { sseSource.close(); } catch (_) {}
+    sseSource = null;
+  }
+  sseConnected = false;
+}
+
+function connectStream() {
+  disconnectStream();
+  if (typeof EventSource === "undefined") {
+    fetchState(false);
+    return;
+  }
+  const tok = getRoomToken(currentRoom);
+  const url = `/api/stream?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`
+    + (tok ? `&token=${encodeURIComponent(tok)}` : "");
+  const es = new EventSource(url);
+  sseSource = es;
+
+  es.addEventListener("open", () => {
+    sseConnected = true;
+  });
+  es.addEventListener("state", (ev) => {
+    sseConnected = true;
+    try {
+      const snap = JSON.parse(ev.data);
+      lastSnap = snap;
+      render(snap);
+      if (hintEnabled) maybeFetchHint(snap);
+    } catch (_) {}
+  });
+  es.addEventListener("dissolved", () => {
+    disconnectStream();
+    renderRoomNotFound(currentRoom);
+  });
+  es.onerror = () => {
+    sseConnected = false;
+  };
+}
+
+async function fetchState(useSinceVersion = false) {
+  if (stateFetchInFlight) return;
+  stateFetchInFlight = true;
   try {
-    const resp = await fetch(`/api/state?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`, {
+    let url = `/api/state?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`;
+    if (useSinceVersion && lastSnap && lastSnap.room_id === currentRoom && typeof lastSnap.version === "number") {
+      url += `&since_version=${lastSnap.version}`;
+    }
+    const resp = await fetch(url, {
       headers: apiHeaders(),
     });
+    if (resp.status === 304) return;
     if (resp.status === 404) {
+      disconnectStream();
       renderRoomNotFound(currentRoom);
       return;
     }
@@ -1615,7 +1675,10 @@ async function fetchState() {
     lastSnap = snap;
     render(snap);
     if (hintEnabled) maybeFetchHint(snap);
-  } catch (e) {}
+  } catch (e) {
+  } finally {
+    stateFetchInFlight = false;
+  }
 }
 
 function renderRoomNotFound(roomId) {
@@ -1656,7 +1719,7 @@ async function maybeFetchHint(snap) {
     if (!r.ok) return;
     lastHint = await r.json();
     renderHint(lastHint);
-    render(snap);
+    render(snap, true);
   } catch (e) {}
 }
 
@@ -1801,11 +1864,21 @@ function renderLobby(snap) {
   `;
 }
 
-function render(snap) {
+function render(snap, force = false) {
   const isFriends = snap.mode === "friends";
   if (isFriends) {
     viewerSeat = snap.my_seat; // -1 if spectator
   }
+
+  // Dirty-check: skip full DOM rebuild when state version has not changed!
+  const renderKey = `${snap.room_id}:${snap.version ?? ""}:${viewerSeat}:${snap.status}:${hintEnabled ? lastHintKey : ""}`;
+  if (!force && renderKey === lastRenderedKey) {
+    const stQuick = snap.state;
+    const myTurnQuick = !!(stQuick && !stQuick.is_terminal && viewerSeat >= 0 && stQuick.current_player === viewerSeat);
+    syncTimerFromSnap(snap, myTurnQuick);
+    return;
+  }
+  lastRenderedKey = renderKey;
 
   // Mode UI toggling: SOLO vs Friends
   document.getElementById("soloControlsCard").style.display = isFriends ? "none" : "";
@@ -2027,7 +2100,7 @@ function renderViewerHand(snap) {
 
     const el = makeTileEl(t, "lg", cls);
     if (isLegal) {
-      el.onclick = () => sendAction(t);
+      el.onclick = () => sendAction(t, el);
     }
     handEl.appendChild(el);
   };
@@ -2100,9 +2173,15 @@ function renderSidePanel(snap) {
   evEl.innerHTML = (snap.events || []).slice().reverse().map(e => `<div>• ${escapeHtml(e.text)}</div>`).join("");
 }
 
-async function sendAction(actionId) {
+async function sendAction(actionId, clickedEl = null) {
   if (actionBusy || viewerSeat < 0) return;
   actionBusy = true;
+  let optimistic = false;
+  if (clickedEl && actionId >= 0 && actionId < 27) {
+    clickedEl.classList.add("discarding");
+    SoundFX.playTileClack();
+    optimistic = true;
+  }
   try {
     const resp = await fetch("/api/room/action", {
       method: "POST",
@@ -2111,14 +2190,20 @@ async function sendAction(actionId) {
     });
     const data = await resp.json();
     if (!resp.ok) {
+      if (clickedEl) clickedEl.classList.remove("discarding");
       toast(data.message || "非法操作");
       return;
     }
-    SoundFX.playTileClack();
+    if (!optimistic) SoundFX.playTileClack();
+    // Prevent duplicate clack sound when render() sees our own newly recorded event
+    const evs = data.events || [];
+    lastEventSig = `${data.room_id}:${data.round_no}:${evs.length}:${evs.length ? evs[evs.length - 1].text : ""}`;
     lastSnap = data;
     lastHintKey = "";
     render(data);
     if (hintEnabled) maybeFetchHint(data);
+  } catch (e) {
+    if (clickedEl) clickedEl.classList.remove("discarding");
   } finally {
     actionBusy = false;
   }
@@ -2235,7 +2320,7 @@ function toggleHint() {
     lastHint = null;
     document.getElementById("advEvPill").textContent = "估值 --";
     document.getElementById("advBody").innerHTML = `<div style="color:#8eb3a5;">已关闭实时 AI 顾问，点击上方按钮可随时开启。</div>`;
-    if (lastSnap) render(lastSnap);
+    if (lastSnap) render(lastSnap, true);
   } else if (lastSnap) {
     lastHintKey = "";
     maybeFetchHint(lastSnap);
@@ -2245,8 +2330,9 @@ function toggleHint() {
 function switchSoloSeat(sVal) {
   viewerSeat = parseInt(sVal, 10) || 0;
   lastHintKey = "";
+  lastRenderedKey = "";
   history.replaceState(null, "", `/?room=SOLO&seat=${viewerSeat}`);
-  fetchState();
+  connectStream();
 }
 
 async function exitFriendsRoom() {
@@ -2290,6 +2376,7 @@ function goSoloMode() {
   shownTerminalRound = -1;
   lastHintKey = "";
   lastLobbySig = "";
+  lastRenderedKey = "";
   lastTurnSoundKey = "";
   lastEventSig = "";
   document.getElementById("seatSelect").value = "0";
@@ -2297,7 +2384,7 @@ function goSoloMode() {
   document.getElementById("lobbyOverlay").classList.remove("show");
   toggleDrawer(false);
   history.replaceState(null, "", "/");
-  fetchState();
+  connectStream();
   toast("已返回单人练习模式 (SOLO)");
 }
 
@@ -2311,9 +2398,10 @@ function joinByCode() {
   shownTerminalRound = -1;
   lastHintKey = "";
   lastLobbySig = "";
+  lastRenderedKey = "";
   toggleDrawer(false);
   history.replaceState(null, "", `/join/${encodeURIComponent(r)}`);
-  fetchState();
+  connectStream();
 }
 
 async function createFriendsRoom() {
@@ -2334,10 +2422,12 @@ async function createFriendsRoom() {
   shownTerminalRound = -1;
   lastHintKey = "";
   lastLobbySig = "";
+  lastRenderedKey = "";
   toggleDrawer(false);
   history.replaceState(null, "", `/join/${encodeURIComponent(currentRoom)}`);
   lastSnap = data.snapshot;
-  render(data.snapshot);
+  render(data.snapshot, true);
+  connectStream();
   toast(`已创建好友房 ${currentRoom}，快复制邀请链接发给好友吧！`);
 }
 
@@ -2355,12 +2445,18 @@ async function sitAtSeat(seat) {
     toast(data.message || "入座失败");
     return;
   }
+  const prevTok = getRoomToken(currentRoom);
   if (data.token) setRoomToken(currentRoom, data.token);
   viewerSeat = data.seat;
   lastLobbySig = "";
+  lastRenderedKey = "";
   if (data.snapshot) {
     lastSnap = data.snapshot;
-    render(data.snapshot);
+    render(data.snapshot, true);
+  }
+  // Reconnect SSE with the newly issued player_token so private hands push live!
+  if (data.token && data.token !== prevTok) {
+    connectStream();
   }
   SoundFX.playTileClack();
   toast(`已坐上 ${SEAT_WIND[seat]} 位！`);
@@ -2477,8 +2573,12 @@ function copyInvite() {
   }
 }
 
-fetchState();
-setInterval(fetchState, 650);
+// Connect real-time SSE stream; fallback poll ONLY when SSE is disconnected!
+connectStream();
+setInterval(() => {
+  if (!sseConnected) fetchState(true);
+}, 2500);
+window.addEventListener("beforeunload", disconnectStream);
 </script>
 </body>
 </html>

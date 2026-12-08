@@ -250,6 +250,9 @@ class Room:
         self.mode = mode  # "solo" or "friends"
         self.status = "playing" if mode == "solo" else "lobby"
         self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+        self.version: int = 1
+        self.dissolved: bool = False
 
         ai = registry.default_ai
         self.default_ai_fill: str = ai
@@ -302,6 +305,16 @@ class Room:
         lbl = self.registry.short_names.get(controller, self.registry.labels.get(controller, controller))
         return f"{dir_lbl} · {lbl}"
 
+    def _bump_version_locked(self) -> None:
+        self.version += 1
+        self.cond.notify_all()
+
+    def wait_for_version(self, since_version: int, timeout: float = 15.0) -> tuple[int, bool]:
+        with self.cond:
+            if self.version <= since_version and not self.dissolved:
+                self.cond.wait(timeout=timeout)
+            return self.version, self.dissolved
+
     def seat_for_token_locked(self, token: str | None) -> int:
         if not token:
             return -1
@@ -334,6 +347,7 @@ class Room:
                             self.names[i] = self._ai_seat_name(i, controller)
                     if self.status == "playing":
                         self._advance_ai_locked()
+                    self._bump_version_locked()
                     return True, 200, "ok"
                 if seat < 0 or seat > 3:
                     return False, 400, "无效的座位号"
@@ -343,6 +357,7 @@ class Room:
                 self.names[seat] = self._ai_seat_name(seat, controller)
                 if self.status == "playing":
                     self._advance_ai_locked()
+                self._bump_version_locked()
                 return True, 200, "ok"
 
             if seat < 0 or seat > 3:
@@ -353,6 +368,7 @@ class Room:
             else:
                 self.names[seat] = self._ai_seat_name(seat, controller)
             self._advance_ai_locked()
+            self._bump_version_locked()
             return True, 200, "ok"
 
     def sit_seat(
@@ -395,6 +411,7 @@ class Room:
             self.events.append({"seat": seat, "text": f"{clean_nick} 坐上了 {dir_lbl} 位"})
             if len(self.events) > 40:
                 self.events = self.events[-40:]
+            self._bump_version_locked()
             return True, 200, "ok", assigned_token, seat
 
     def _is_round_finished_locked(self) -> bool:
@@ -418,6 +435,7 @@ class Room:
             self.seats[s] = self.default_ai_fill
             self.names[s] = self._ai_seat_name(s, self.default_ai_fill)
             self.events.append({"seat": s, "text": f"{nick} 离开了座位"})
+            self._bump_version_locked()
             return True, 200, "ok"
 
     def exit_room(self, token: str | None) -> tuple[bool, int, str, bool]:
@@ -440,6 +458,8 @@ class Room:
 
             remaining_humans = [i for i in range(4) if self.seat_tokens[i] is not None]
             if not remaining_humans:
+                self.dissolved = True
+                self._bump_version_locked()
                 return True, 200, "房间已解散", True
 
             if was_host:
@@ -459,6 +479,7 @@ class Room:
 
             if len(self.events) > 40:
                 self.events = self.events[-40:]
+            self._bump_version_locked()
             return True, 200, "已退出房间", False
 
     def kick_seat(self, target_seat: int, token: str | None) -> tuple[bool, int, str]:
@@ -479,6 +500,7 @@ class Room:
             self.seats[target_seat] = self.default_ai_fill
             self.names[target_seat] = self._ai_seat_name(target_seat, self.default_ai_fill)
             self.events.append({"seat": target_seat, "text": f"房主将 {nick} 移出了座位"})
+            self._bump_version_locked()
             return True, 200, "ok"
 
     def start_friends_game(self, token: str | None) -> tuple[bool, int, str]:
@@ -499,6 +521,7 @@ class Room:
                 return False, 403, "只有房主可以返回准备大厅"
             self.status = "lobby"
             self.events.append({"seat": 0, "text": "房主返回了准备大厅，可重新换座或邀请好友"})
+            self._bump_version_locked()
             return True, 200, "ok"
 
     def _start_new_round_locked(self, reset_scores: bool = False, seed: int | None = None) -> None:
@@ -518,6 +541,7 @@ class Room:
         self._turn_deadline = None
         self._advance_ai_locked()
         self._sync_turn_timer_locked()
+        self._bump_version_locked()
 
     def start_new_round(
         self,
@@ -565,6 +589,7 @@ class Room:
             self._check_terminal_locked()
             self._advance_ai_locked()
             self._sync_turn_timer_locked()
+            self._bump_version_locked()
             return True, 200, "ok"
 
     def _sync_turn_timer_locked(self) -> None:
@@ -616,6 +641,7 @@ class Room:
             self._check_terminal_locked()
             self._advance_ai_locked()
             self._sync_turn_timer_locked()
+            self._bump_version_locked()
 
     def check_timeout(self) -> None:
         if self.mode != "friends" or self.status != "playing":
@@ -792,6 +818,7 @@ class Room:
 
             return {
                 "room_id": self.room_id,
+                "version": self.version,
                 "mode": self.mode,
                 "status": self.status,
                 "round_no": self.round_no,
@@ -891,8 +918,15 @@ class ServerApp:
             return room
 
 
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def make_handler(app: ServerApp):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, format: str, *args) -> None:
             pass  # Quiet per-poll logs
 
@@ -960,12 +994,69 @@ def make_handler(app: ServerApp):
                 room_id = qs.get("room", ["SOLO"])[0]
                 viewer = int(qs.get("seat", ["0"])[0])
                 reveal = qs.get("reveal", ["0"])[0] == "1"
+                since_raw = qs.get("since_version", [None])[0]
                 token = self._extract_token(qs=qs)
                 room = app.get_room(room_id)
                 if room is None:
                     self._send_json({"error": f"房间 {room_id} 不存在或已解散", "code": "ROOM_NOT_FOUND"}, status=404)
                     return
+                if since_raw is not None:
+                    try:
+                        since_ver = int(since_raw)
+                        room.check_timeout()
+                        if room.version == since_ver:
+                            self.send_response(HTTPStatus.NOT_MODIFIED)
+                            self.send_header("Content-Length", "0")
+                            self.send_header("Cache-Control", "no-store")
+                            self.end_headers()
+                            return
+                    except ValueError:
+                        pass
                 self._send_json(room.snapshot_for(viewer, reveal_all=reveal, token=token))
+                return
+
+            if path == "/api/stream":
+                room_id = qs.get("room", ["SOLO"])[0]
+                viewer = int(qs.get("seat", ["0"])[0])
+                reveal = qs.get("reveal", ["0"])[0] == "1"
+                token = self._extract_token(qs=qs)
+                room = app.get_room(room_id)
+                if room is None:
+                    self._send_json({"error": f"房间 {room_id} 不存在或已解散", "code": "ROOM_NOT_FOUND"}, status=404)
+                    return
+
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-transform")
+                self.send_header("Connection", "close")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                self.close_connection = True
+
+                try:
+                    snap = room.snapshot_for(viewer, reveal_all=reveal, token=token)
+                    last_ver = int(snap["version"])
+                    payload = json.dumps(snap, ensure_ascii=False)
+                    self.wfile.write(f"event: state\ndata: {payload}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+
+                    while True:
+                        ver, dissolved = room.wait_for_version(last_ver, timeout=15.0)
+                        if dissolved:
+                            self.wfile.write(b'event: dissolved\ndata: {"code":"ROOM_NOT_FOUND"}\n\n')
+                            self.wfile.flush()
+                            break
+                        if ver != last_ver:
+                            snap = room.snapshot_for(viewer, reveal_all=reveal, token=token)
+                            last_ver = int(snap["version"])
+                            payload = json.dumps(snap, ensure_ascii=False)
+                            self.wfile.write(f"event: state\ndata: {payload}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        else:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    pass
                 return
 
             if path == "/api/hint":
@@ -1140,7 +1231,7 @@ def main() -> None:
     registry = ModelRegistry(device=device, runs_dir=Path(args.runs_dir))
     app = ServerApp(registry=registry, static_dir=static_dir, replay_path=Path(args.replay_file))
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(app))
+    server = ReusableThreadingHTTPServer((args.host, args.port), make_handler(app))
     print(f"[WebServer] Changsha Mahjong Table running at http://localhost:{args.port}/", flush=True)
     print(f"[WebServer] Replays will be saved to: {args.replay_file}", flush=True)
     try:
