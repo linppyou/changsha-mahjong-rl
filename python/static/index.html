@@ -559,10 +559,274 @@
   }
   .tile.lg.disabled { opacity: 0.45; cursor: not-allowed; }
   .tile.lg.discarding {
-    transform: translateY(-22px) scale(0.94);
-    opacity: 0.35;
+    transform: translateY(-38px) scale(0.86) rotate(-3deg);
+    opacity: 0;
     pointer-events: none;
-    transition: transform 0.14s ease, opacity 0.14s ease;
+    transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.18s ease-out;
+  }
+  .tile.river-drop {
+    animation: riverDrop 0.28s cubic-bezier(0.22, 1.25, 0.36, 1) forwards, latestGlow 1.15s ease-in-out 0.28s infinite;
+  }
+  @keyframes riverDrop {
+    0% { transform: translateY(-18px) scale(1.28); opacity: 0.45; filter: brightness(1.35); }
+    65% { transform: translateY(2px) scale(0.96); opacity: 1; filter: brightness(1.1); }
+    100% { transform: translateY(0) scale(1.03); opacity: 1; filter: brightness(1); }
+  }
+  .meld-new {
+    animation: meldAppear 0.42s cubic-bezier(0.2, 1.2, 0.35, 1) forwards;
+  }
+  @keyframes meldAppear {
+    0% { transform: scale(1.32) translateY(-10px); opacity: 0.2; filter: brightness(1.6) drop-shadow(0 0 12px rgba(250,204,21,0.9)); }
+    65% { transform: scale(0.97) translateY(1px); opacity: 1; filter: brightness(1.15) drop-shadow(0 0 8px rgba(250,204,21,0.6)); }
+    100% { transform: scale(1) translateY(0); opacity: 1; filter: none; }
+  }
+  .table-stage.fx-shake {
+    animation: tableShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  }
+  .table-stage.endgame-glow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    box-shadow: inset 0 0 90px rgba(234, 88, 12, 0.34), inset 0 0 28px rgba(250, 204, 21, 0.22);
+    animation: endgamePulse 2.2s ease-in-out infinite;
+  }
+  @keyframes endgamePulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+  .seat-edge.active-edge {
+    color: #fef08a;
+    text-shadow: 0 0 10px rgba(250, 204, 21, 0.9);
+    background: linear-gradient(90deg, transparent, rgba(250, 204, 21, 0.22), transparent);
+    border-radius: 6px;
+    animation: edgePulse 1.35s ease-in-out infinite;
+  }
+  @keyframes edgePulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(1.35); }
+  }
+  .tile.lg.just-drew-anim {
+    animation: drawDropIn 0.34s cubic-bezier(0.18, 1.22, 0.32, 1) forwards;
+  }
+  @keyframes drawDropIn {
+    0% { transform: translateY(-28px) scale(1.12); opacity: 0.25; filter: brightness(1.35) drop-shadow(0 0 14px rgba(52,211,153,0.9)); }
+    70% { transform: translateY(2px) scale(0.98); opacity: 1; filter: brightness(1.1); }
+    100% { transform: translateY(0) scale(1); opacity: 1; filter: none; }
+  }
+  .tile.lg.deal-in {
+    animation: dealCascade 0.32s cubic-bezier(0.2, 1.15, 0.35, 1) both;
+  }
+  @keyframes dealCascade {
+    0% { transform: translateY(-22px) scale(0.86); opacity: 0; }
+    100% { transform: translateY(0) scale(1); opacity: 1; }
+  }
+  .fx-particle {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 39;
+    box-shadow: 0 0 10px currentColor;
+    animation: particleBurst 0.85s cubic-bezier(0.12, 0.85, 0.28, 1) forwards;
+  }
+  @keyframes particleBurst {
+    0% { transform: translate(-50%, -50%) translate(0, 0) scale(1.2); opacity: 1; }
+    100% { transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.15); opacity: 0; }
+  }
+  @keyframes tableShake {
+    0%, 100% { transform: translate(0, 0); }
+    20% { transform: translate(-4px, 3px); }
+    40% { transform: translate(4px, -3px); }
+    60% { transform: translate(-3px, -2px); }
+    80% { transform: translate(2px, 2px); }
+  }
+
+  /* ================= TABLE ACTION FX OVERLAY ================= */
+  .fx-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 35;
+    overflow: hidden;
+  }
+
+  /* Flying Discard Pop Preview */
+  .fx-discard-fly {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    pointer-events: none;
+    z-index: 36;
+  }
+  .fx-discard-fly.rel-0 { left: 50%; top: 64%; animation: flyFromBottom 0.56s cubic-bezier(0.18, 0.95, 0.3, 1) forwards; }
+  .fx-discard-fly.rel-1 { left: 66%; top: 50%; animation: flyFromRight 0.56s cubic-bezier(0.18, 0.95, 0.3, 1) forwards; }
+  .fx-discard-fly.rel-2 { left: 50%; top: 34%; animation: flyFromTop 0.56s cubic-bezier(0.18, 0.95, 0.3, 1) forwards; }
+  .fx-discard-fly.rel-3 { left: 34%; top: 50%; animation: flyFromLeft 0.56s cubic-bezier(0.18, 0.95, 0.3, 1) forwards; }
+  .fx-discard-fly .tile {
+    box-shadow: 0 12px 28px rgba(0,0,0,0.65), 0 0 18px rgba(253,224,71,0.75);
+    outline: 2px solid rgba(253,224,71,0.9);
+  }
+  .fx-discard-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fef08a;
+    background: rgba(6, 22, 17, 0.88);
+    border: 1px solid rgba(250, 204, 21, 0.5);
+    border-radius: 999px;
+    padding: 1px 8px;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+  }
+  @keyframes flyFromBottom {
+    0% { transform: translate(-50%, 60px) scale(1.22); opacity: 0; }
+    28% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+    72% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-50%, -68%) scale(0.72); opacity: 0; }
+  }
+  @keyframes flyFromTop {
+    0% { transform: translate(-50%, -110px) scale(1.22); opacity: 0; }
+    28% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+    72% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-50%, -32%) scale(0.72); opacity: 0; }
+  }
+  @keyframes flyFromRight {
+    0% { transform: translate(70px, -50%) scale(1.22); opacity: 0; }
+    28% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+    72% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-75%, -50%) scale(0.72); opacity: 0; }
+  }
+  @keyframes flyFromLeft {
+    0% { transform: translate(-170px, -50%) scale(1.22); opacity: 0; }
+    28% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+    72% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-25%, -50%) scale(0.72); opacity: 0; }
+  }
+
+  /* Dramatic Call Stamp (吃 / 碰 / 补张 / 开杠 / 胡) */
+  .fx-call-burst {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 40;
+    animation: callBurstLife 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .fx-call-burst.rel-0 { left: 50%; top: 68%; }
+  .fx-call-burst.rel-1 { left: 72%; top: 50%; }
+  .fx-call-burst.rel-2 { left: 50%; top: 28%; }
+  .fx-call-burst.rel-3 { left: 28%; top: 50%; }
+  .fx-call-burst.center { left: 50%; top: 48%; }
+
+  .fx-ring {
+    position: absolute;
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    border: 4px solid currentColor;
+    opacity: 0;
+    animation: ringExpand 0.72s ease-out forwards;
+  }
+  .fx-ring.r2 {
+    animation-delay: 0.12s;
+    border-width: 2px;
+  }
+  .fx-stamp {
+    position: relative;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "STKaiti", "Kaiti SC", "KaiTi", "Songti SC", serif;
+    font-size: 54px;
+    font-weight: 900;
+    color: #fffef5;
+    text-shadow: 0 3px 12px rgba(0,0,0,0.65), 0 0 18px rgba(255,255,255,0.45);
+    border: 3px solid rgba(255,255,255,0.72);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.6), inset 0 0 22px rgba(255,255,255,0.28);
+    animation: stampSlam 0.38s cubic-bezier(0.2, 1.35, 0.35, 1) forwards;
+  }
+  .fx-sub-badge {
+    margin-top: 6px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #fffbeb;
+    background: rgba(6, 22, 17, 0.9);
+    border: 1px solid rgba(255,255,255,0.32);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    white-space: nowrap;
+  }
+  .fx-call-tiles {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+    perspective: 500px;
+  }
+  .fx-call-tiles .tile {
+    animation: tileFlipPop 0.48s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.55), 0 0 14px rgba(250,204,21,0.65);
+  }
+  .fx-call-tiles .tile:nth-child(2) { animation-delay: 0.09s; }
+
+  .fx-call-burst.fx-chi { color: #34d399; }
+  .fx-call-burst.fx-chi .fx-stamp {
+    background: radial-gradient(circle at 30% 25%, #34d399, #059669 65%, #064e3b);
+    border-color: #a7f3d0;
+  }
+  .fx-call-burst.fx-peng { color: #fbbf24; }
+  .fx-call-burst.fx-peng .fx-stamp {
+    background: radial-gradient(circle at 30% 25%, #fde047, #d97706 65%, #78350f);
+    border-color: #fef08a;
+  }
+  .fx-call-burst.fx-bu { color: #38bdf8; }
+  .fx-call-burst.fx-bu .fx-stamp {
+    background: radial-gradient(circle at 30% 25%, #7dd3fc, #0284c7 65%, #0c4a6e);
+    border-color: #bae6fd;
+  }
+  .fx-call-burst.fx-gang { color: #f87171; }
+  .fx-call-burst.fx-gang .fx-stamp {
+    width: 108px; height: 108px; font-size: 62px;
+    background: radial-gradient(circle at 30% 25%, #fb7185, #dc2626 58%, #7f1d1d);
+    border: 3.5px solid #fde047;
+    box-shadow: 0 0 36px rgba(239,68,68,0.85), 0 0 16px rgba(253,224,71,0.85), inset 0 0 24px rgba(254,240,138,0.35);
+  }
+  .fx-call-burst.fx-hu { color: #fde047; }
+  .fx-call-burst.fx-hu .fx-stamp {
+    width: 118px; height: 118px; font-size: 68px;
+    background: radial-gradient(circle at 30% 25%, #fef08a, #ea580c 52%, #991b1b);
+    border: 4px solid #fef9c3;
+    box-shadow: 0 0 46px rgba(250,204,21,0.95), 0 0 22px rgba(239,68,68,0.9);
+  }
+
+  @keyframes stampSlam {
+    0% { transform: scale(2.35) rotate(-14deg); opacity: 0; }
+    55% { transform: scale(0.92) rotate(3deg); opacity: 1; }
+    100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+  @keyframes ringExpand {
+    0% { transform: scale(0.65); opacity: 0.92; }
+    100% { transform: scale(2.35); opacity: 0; }
+  }
+  @keyframes callBurstLife {
+    0% { transform: translate(-50%, -50%) scale(0.95); opacity: 1; }
+    72% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+    100% { transform: translate(-50%, -58%) scale(1.08); opacity: 0; }
+  }
+  @keyframes tileFlipPop {
+    0% { transform: rotateY(90deg) scale(0.65); opacity: 0; }
+    60% { transform: rotateY(-10deg) scale(1.1); opacity: 1; }
+    100% { transform: rotateY(0deg) scale(1); opacity: 1; }
   }
   .tile.lg.drawn-gap { margin-left: 14px; }
   .tile.lg.hint-pick {
@@ -634,6 +898,40 @@
     margin-bottom: 8px;
   }
   .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .audio-vol-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11.5px; color: #9ec0b4;
+    background: rgba(7,20,16,0.55); border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 9px; padding: 6px 10px;
+  }
+  .audio-vol-row input[type="range"] {
+    flex: 1; accent-color: #d9b15f; height: 4px; cursor: pointer;
+  }
+  .voice-box {
+    margin: 8px 0; padding: 8px 9px; border-radius: 9px;
+    background: rgba(6,22,17,0.72); border: 1px solid rgba(52,211,153,0.18);
+  }
+  .voice-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: #a7f3d0; margin-bottom: 6px; font-weight: 600;
+  }
+  .voice-peer-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .voice-peer {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; padding: 4px 8px; border-radius: 7px;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+    color: #d7e9e1; transition: border-color .15s, background .15s;
+  }
+  .voice-peer.speaking {
+    border-color: #34d399; background: rgba(16,185,129,0.16);
+    box-shadow: 0 0 8px rgba(52,211,153,0.35);
+  }
+  .voice-peer.muted { opacity: 0.72; color: #94a3b8; }
+  .voice-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #64748b; margin-right: 6px;
+  }
+  .voice-peer.speaking .voice-dot { background: #34d399; box-shadow: 0 0 6px #34d399; }
   button.pbtn {
     flex: 1;
     border: 1px solid rgba(255,255,255,0.12);
@@ -1034,7 +1332,9 @@
   <div class="table-wrap" id="tableWrap">
     <!-- Mobile Top-Right Floating Controls (shown <= 900px) -->
     <div class="mobile-fab-bar">
+      <button class="mobile-fab" id="mobileBgmBtn" onclick="toggleBgm()">🎵</button>
       <button class="mobile-fab" id="mobileSoundBtn" onclick="toggleSound()">🔊</button>
+      <button class="mobile-fab" id="mobileVoiceBtn" style="display:none;" onclick="toggleMobileVoice()">🎙️</button>
       <button class="mobile-fab" id="mobileInviteBtn" style="display:none;" onclick="copyInvite()">📋 邀请</button>
       <button class="mobile-fab" onclick="toggleDrawer(true)">☰ 菜单</button>
     </div>
@@ -1117,6 +1417,9 @@
         <div class="seat-bar" id="seatBar0"></div>
       </div>
 
+      <!-- Action Animation Overlay (Discard / 吃 / 碰 / 补张 / 开杠 / 胡) -->
+      <div class="fx-layer" id="fxLayer"></div>
+
     </div>
   </div>
 
@@ -1128,13 +1431,19 @@
     <div class="brand-header">
       <div class="brand-title"><span class="brand-emblem">长</span>长沙麻将道场</div>
       <div style="display:flex;align-items:center;gap:6px;">
-        <button class="icon-btn" id="soundToggleBtn" onclick="toggleSound()" title="开关落子与轮到提示音">🔊</button>
+        <button class="icon-btn" id="bgmToggleBtn" onclick="toggleBgm()" title="开关国风茶馆背景音乐">🎵</button>
+        <button class="icon-btn" id="soundToggleBtn" onclick="toggleSound()" title="开关出牌、吃碰杠与提示音效">🔊</button>
         <button class="icon-btn drawer-close-btn" onclick="toggleDrawer(false)">✕</button>
       </div>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:#8eb3a5;margin-top:-4px;">
       <span id="roomTag">SOLO · 单人练习</span>
       <span id="modeBadge" class="role-pill ai">练习模式</span>
+    </div>
+    <div class="audio-vol-row">
+      <span style="flex-shrink:0;">🎵 BGM</span>
+      <input type="range" id="bgmVolSlider" min="0" max="100" value="35" oninput="setBgmVolume(this.value)" />
+      <span id="bgmVolLabel" style="width:30px;text-align:right;font-variant-numeric:tabular-nums;">35%</span>
     </div>
 
     <!-- SOLO Mode Controls -->
@@ -1170,6 +1479,19 @@
       </div>
       <div class="btn-row" style="margin-bottom:8px;">
         <button class="pbtn gold" onclick="copyInvite()">📋 复制统一邀请链接</button>
+      </div>
+      <!-- WebRTC Real-Time Voice Chat -->
+      <div class="voice-box" id="voiceBox">
+        <div class="voice-head">
+          <span>🎙️ 好友语音连麦</span>
+          <span id="voiceStatusPill" style="font-size:11px;color:#8eb3a5;">未加入</span>
+        </div>
+        <div class="btn-row">
+          <button class="pbtn primary" id="voiceJoinBtn" onclick="VoiceChat.toggleJoin()">🎙️ 加入语音</button>
+          <button class="pbtn" id="voiceMuteBtn" style="display:none;" onclick="VoiceChat.toggleMute()">🎤 开麦中</button>
+        </div>
+        <div class="voice-peer-list" id="voicePeersList"></div>
+        <div id="voiceAudioContainer" style="position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;"></div>
       </div>
       <div id="friendsHostBtns" style="display:none;">
         <div class="btn-row" style="margin-bottom:6px;">
@@ -1346,9 +1668,58 @@ const SoundFX = (() => {
     }
   }
 
+  const mp3Cache = new Map();
+  let mp3Preloaded = false;
+
+  function playMp3(relPath, vol = 0.92, onFail = null) {
+    if (!enabled) return false;
+    try {
+      const url = `/static/audio/${relPath}`;
+      let base = mp3Cache.get(url);
+      if (!base) {
+        base = new Audio(url);
+        base.preload = "auto";
+        mp3Cache.set(url, base);
+      }
+      const node = base.cloneNode(true);
+      node.volume = Math.max(0, Math.min(1, vol));
+      const p = node.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => { if (onFail) onFail(); });
+      }
+      return true;
+    } catch (_) {
+      if (onFail) onFail();
+      return false;
+    }
+  }
+
+  function preloadCoreAudio() {
+    if (mp3Preloaded) return;
+    mp3Preloaded = true;
+    const core = [
+      "chupai.mp3", "click.mp3",
+      "v0/chi.mp3", "v0/peng.mp3", "v0/gang.mp3", "v0/hu.mp3",
+      "v1/chi.mp3", "v1/peng.mp3", "v1/gang.mp3", "v1/hu.mp3",
+    ];
+    for (const rel of core) {
+      const url = `/static/audio/${rel}`;
+      if (!mp3Cache.has(url)) {
+        const a = new Audio(url);
+        a.preload = "auto";
+        mp3Cache.set(url, a);
+      }
+    }
+  }
+
+  function voiceBankFor(seat) {
+    return (seat != null && seat >= 0 && (seat % 2 === 1)) ? "v1" : "v0";
+  }
+
   function unlock() {
     if (!enabled) return;
     ensureCtx();
+    preloadCoreAudio();
   }
   window.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock, { passive: true });
@@ -1370,35 +1741,191 @@ const SoundFX = (() => {
     osc.stop(now + dur + 0.02);
   }
 
-  function playTileClack() {
+  let cachedNoiseBuf = null;
+  let zhVoice = null;
+
+  function pickZhVoice() {
+    if (zhVoice || typeof window.speechSynthesis === "undefined") return zhVoice;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      zhVoice = voices.find(v => /hunan|changsha|xiang/i.test(v.name + " " + v.lang))
+        || voices.find(v => /zh[-_]CN/i.test(v.lang))
+        || voices.find(v => /^zh/i.test(v.lang))
+        || null;
+    } catch (_) {}
+    return zhVoice;
+  }
+  if (typeof window.speechSynthesis !== "undefined" && window.speechSynthesis.onvoiceschanged !== undefined) {
+    window.speechSynthesis.onvoiceschanged = () => { zhVoice = null; pickZhVoice(); };
+  }
+
+  const SPOKEN_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
+  const SPOKEN_SUITS = ["万", "筒", "条"];
+  const SEAT_PITCH = [1.02, 1.14, 0.92, 1.08];
+
+  // 地道长沙麻将方言播报词库
+  const CS_LINES = {
+    chi:   ["吃哒！", "吃咯！", "吃一口！"],
+    peng:  ["碰哒！", "碰起！", "碰咯！"],
+    bu:    ["补张咯！", "补一张哒！"],
+    gang:  ["开杠咯！", "杠起！翻两张！", "开杠哒！"],
+    hu:    ["胡哒！霸得蛮！", "胡咯！韵味！", "胡哒！搞起！"],
+    haidi: ["捞海底咯！", "摸海底哒！"],
+  };
+  function pickLine(key) {
+    const arr = CS_LINES[key];
+    return arr ? arr[Math.floor(Math.random() * arr.length)] : "";
+  }
+
+  function tileSpokenName(tileId) {
+    if (tileId == null || tileId < 0 || tileId >= 27) return "";
+    if (tileId === 18) return "么鸡"; // 长沙麻将一条叫「么鸡」
+    return SPOKEN_NUMS[tileId % 9] + SPOKEN_SUITS[Math.floor(tileId / 9)];
+  }
+
+  function speakCall(text, rate = 1.25, pitch = 1.05) {
+    if (!enabled || !text || typeof window.speechSynthesis === "undefined") return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-CN";
+      const v = pickZhVoice();
+      if (v) u.voice = v;
+      u.rate = rate;
+      u.pitch = pitch;
+      u.volume = 0.88;
+      synth.speak(u);
+    } catch (_) {}
+  }
+
+  function getNoiseBuffer(c) {
+    if (cachedNoiseBuf && cachedNoiseBuf.sampleRate === c.sampleRate) return cachedNoiseBuf;
+    const len = Math.floor(c.sampleRate * 0.06);
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.22));
+    }
+    cachedNoiseBuf = buf;
+    return buf;
+  }
+
+  function tileImpact(startOffset = 0, freq = 2200, gainVal = 0.24, toneFreq = 1320) {
     const c = ensureCtx();
     if (!c) return;
     try {
-      // Crisp bamboo/ivory mahjong tile clack: short filtered noise + high resonant tap
-      const now = c.currentTime;
-      const len = Math.floor(c.sampleRate * 0.045);
-      const buf = c.createBuffer(1, len, c.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.22));
-      }
+      const now = c.currentTime + startOffset;
       const src = c.createBufferSource();
-      src.buffer = buf;
+      src.buffer = getNoiseBuffer(c);
       const bp = c.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.setValueAtTime(2200, now);
-      bp.Q.setValueAtTime(2.4, now);
+      bp.frequency.setValueAtTime(freq, now);
+      bp.Q.setValueAtTime(2.6, now);
       const ng = c.createGain();
-      ng.gain.setValueAtTime(0.22, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      ng.gain.setValueAtTime(gainVal, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
       src.connect(bp);
       bp.connect(ng);
       ng.connect(c.destination);
       src.start(now);
 
-      tone(1320, 0, 0.045, "triangle", 0.09);
-      tone(880, 0.008, 0.04, "sine", 0.06);
+      tone(toneFreq, startOffset, 0.048, "triangle", 0.095);
+      tone(toneFreq * 0.67, startOffset + 0.007, 0.042, "sine", 0.065);
     } catch (_) {}
+  }
+
+  function playTileClack(tileId = null, seat = null, announce = true) {
+    // Real recorded tile discard sound + fallback synthesized bamboo/ivory clack
+    playMp3("chupai.mp3", 0.85, () => {
+      const suit = tileId != null && tileId >= 0 ? Math.floor(tileId / 9) : 1;
+      const rank = tileId != null && tileId >= 0 ? (tileId % 9) : 4;
+      const suitBaseFreq = [1950, 2250, 2550][suit] || 2200;
+      const suitToneFreq = [1160, 1340, 1500][suit] || 1300;
+      const rankOffset = (rank - 4) * 32;
+      tileImpact(0, suitBaseFreq + rankOffset, 0.27, suitToneFreq + rankOffset * 0.45);
+      tone(195 + suit * 18 + rank * 3, 0.004, 0.055, "sine", 0.095);
+    });
+
+    if (announce && tileId != null && tileId >= 0 && tileId < 27) {
+      const bank = voiceBankFor(seat);
+      const label = tileSpokenName(tileId);
+      const pitch = seat != null && seat >= 0 ? (SEAT_PITCH[seat % 4] || 1.02) : 1.02;
+      setTimeout(() => {
+        playMp3(`${bank}/t${tileId}.mp3`, 0.95, () => speakCall(label, 1.32, pitch));
+      }, 45);
+    }
+  }
+
+  function playChi(seat = null) {
+    // Quick double tile slide-clack + bright bamboo chime + real human voice
+    tileImpact(0.0, 2400, 0.22, 1380);
+    tileImpact(0.065, 2650, 0.26, 1560);
+    tone(659.25, 0.04, 0.14, "triangle", 0.10);
+    tone(880.00, 0.14, 0.22, "sine", 0.10);
+    const bank = voiceBankFor(seat);
+    const pitch = seat != null && seat >= 0 ? (SEAT_PITCH[seat % 4] || 1.08) : 1.08;
+    playMp3(`${bank}/chi.mp3`, 1.0, () => speakCall(pickLine("chi"), 1.28, pitch));
+  }
+
+  function playPeng(seat = null) {
+    // Punchy heavy tile snap + resonant wood hit + real human voice
+    tileImpact(0.0, 1850, 0.30, 1120);
+    tileImpact(0.055, 2100, 0.26, 1280);
+    tone(523.25, 0.02, 0.18, "triangle", 0.11);
+    tone(783.99, 0.06, 0.22, "triangle", 0.11);
+    const bank = voiceBankFor(seat);
+    const pitch = seat != null && seat >= 0 ? (SEAT_PITCH[seat % 4] || 1.0) : 1.0;
+    playMp3(`${bank}/peng.mp3`, 1.0, () => speakCall(pickLine("peng"), 1.24, pitch));
+  }
+
+  function playGang(isBu = false, seat = null) {
+    // Dramatic 4-tile cascade clack + deep gong strike + real human voice
+    tileImpact(0.00, 1900, 0.24, 1100);
+    tileImpact(0.045, 2150, 0.25, 1240);
+    tileImpact(0.090, 2400, 0.27, 1380);
+    tileImpact(0.135, 2650, 0.30, 1540);
+    tone(130.81, 0.03, 0.36, "sawtooth", 0.08);
+    tone(783.99, 0.10, 0.28, "triangle", 0.11);
+    tone(1046.5, 0.15, 0.36, "sine", 0.12);
+    const bank = voiceBankFor(seat);
+    const pitch = seat != null && seat >= 0 ? (SEAT_PITCH[seat % 4] || 0.96) : 0.96;
+    playMp3(`${bank}/gang.mp3`, 1.0, () => speakCall(pickLine(isBu ? "bu" : "gang"), 1.2, pitch));
+  }
+
+  function playHuVoice(seat = null) {
+    playWinFanfare();
+    const bank = voiceBankFor(seat);
+    playMp3(`${bank}/hu.mp3`, 1.0, () => speakCall(pickLine("hu"), 1.15, 1.05));
+  }
+
+  function playPass() {
+    // Soft non-intrusive wooden click for Pass
+    tone(520, 0.0, 0.04, "sine", 0.045);
+  }
+
+  function playByKind(kind, tileId = null, seat = null) {
+    if (kind === "discard") playTileClack(tileId, seat, true);
+    else if (kind === "chi") playChi(seat);
+    else if (kind === "peng") playPeng(seat);
+    else if (kind === "bu") playGang(true, seat);
+    else if (kind === "gang") playGang(false, seat);
+    else if (kind === "hu") playHuVoice(seat);
+    else if (kind === "haidi") { playTileClack(null, seat, false); speakCall(pickLine("haidi"), 1.22, 1.02); }
+    else if (kind === "pass") playPass();
+    else playTileClack(tileId, seat, false);
+  }
+
+  function playActionId(actionId, seat = null) {
+    if (actionId >= 0 && actionId < 27) playTileClack(actionId, seat, true);
+    else if (actionId >= 27 && actionId <= 29) playChi(seat);
+    else if (actionId === 30) playPeng(seat);
+    else if (actionId >= 31 && actionId < 58) playGang(true, seat);
+    else if (actionId >= 58 && actionId < 85) playGang(false, seat);
+    else if (actionId === 85) playHuVoice(seat);
+    else if (actionId === 86) playPass();
+    else if (actionId === 87) { playTileClack(null, seat, false); speakCall(pickLine("haidi"), 1.22, 1.02); }
+    else playTileClack(null, seat, false);
   }
 
   function playTurnChime() {
@@ -1415,10 +1942,41 @@ const SoundFX = (() => {
   }
 
   function playWinFanfare() {
-    tone(523.25, 0.0, 0.20, "triangle", 0.11);
-    tone(659.25, 0.09, 0.22, "triangle", 0.11);
-    tone(783.99, 0.18, 0.26, "triangle", 0.12);
-    tone(1046.5, 0.28, 0.42, "sine", 0.13);
+    // Celebratory Chinese pentatonic triumph arpeggio + gong shimmer
+    tone(146.83, 0.0, 0.65, "triangle", 0.13);  // D3 warm gong body
+    tone(587.33, 0.0, 0.22, "triangle", 0.11);  // D5
+    tone(659.25, 0.08, 0.22, "triangle", 0.11); // E5
+    tone(739.99, 0.16, 0.24, "triangle", 0.12); // F#5
+    tone(880.00, 0.24, 0.28, "triangle", 0.13); // A5
+    tone(1174.66, 0.33, 0.55, "sine", 0.14);    // D6
+    tone(1760.00, 0.38, 0.45, "sine", 0.06);    // A6 shimmer
+  }
+
+  let lastHoverAt = 0;
+  function playHoverTick() {
+    const nowMs = performance.now();
+    if (nowMs - lastHoverAt < 65) return;
+    lastHoverAt = nowMs;
+    tone(1850, 0.0, 0.022, "triangle", 0.024);
+  }
+
+  function playDrawTile() {
+    // Crisp silk-slide + soft ceramic draw tap
+    tileImpact(0.0, 3100, 0.09, 1680);
+    tone(1046.5, 0.03, 0.08, "sine", 0.045);
+  }
+
+  function playShuffleDeal() {
+    // 6-tap cascading tile deal clatter at round start
+    for (let i = 0; i < 6; i++) {
+      tileImpact(i * 0.055, 2000 + i * 140, 0.13, 1180 + i * 70);
+    }
+  }
+
+  function haptic(pattern) {
+    try {
+      if (enabled && navigator.vibrate) navigator.vibrate(pattern);
+    } catch (_) {}
   }
 
   function playTick() {
@@ -1433,7 +1991,13 @@ const SoundFX = (() => {
     if (enabled) playTurnChime();
   }
 
-  return { playTileClack, playTurnChime, playAlertCall, playWinFanfare, playTick, isEnabled, setEnabled };
+  return {
+    playTileClack, playChi, playPeng, playGang, playPass,
+    playByKind, playActionId,
+    playDrawTile, playHoverTick, playShuffleDeal, haptic,
+    playTurnChime, playAlertCall, playWinFanfare, playTick,
+    isEnabled, setEnabled,
+  };
 })();
 
 /* ================= 20s TURN COUNTDOWN TIMER ================= */
@@ -1497,6 +2061,795 @@ function updateSoundButtons() {
 }
 function toggleSound() { SoundFX.setEnabled(!SoundFX.isEnabled()); }
 updateSoundButtons();
+
+/* ================= CHINESE PENTATONIC TEA-HOUSE BGM ================= */
+const BGMPlayer = (() => {
+  const BGM_KEY = "csmj_bgm_enabled_v1";
+  const VOL_KEY = "csmj_bgm_vol_v1";
+  let ctx = null;
+  let masterGain = null;
+  let timer = null;
+  let step = 0;
+  let enabled = true;
+  let volume = 0.35;
+  let ducked = false;
+  let started = false;
+
+  try {
+    const sv = localStorage.getItem(BGM_KEY);
+    if (sv === "0") enabled = false;
+    const vv = localStorage.getItem(VOL_KEY);
+    if (vv !== null && !Number.isNaN(parseFloat(vv))) {
+      volume = Math.max(0, Math.min(1, parseFloat(vv)));
+    }
+  } catch (_) {}
+
+  // D major pentatonic scale (Hz): D4, E4, F#4, A4, B4, D5, E5, F#5, A5
+  const P = {
+    D3: 146.83, G2: 98.00, A2: 110.00, B2: 123.47,
+    D4: 293.66, E4: 329.63, Fs4: 369.99, A4: 440.00, B4: 493.88,
+    D5: 587.33, E5: 659.25, Fs5: 739.99, A5: 880.00,
+  };
+  // Calm 32-step tea-house guzheng melody (0 = rest)
+  const MELODY = [
+    P.A4, 0, P.B4, P.D5, P.E5, 0, P.D5, P.B4,
+    P.A4, 0, P.Fs4, P.E4, P.D4, 0, P.E4, P.Fs4,
+    P.A4, 0, P.D5, P.E5, P.Fs5, 0, P.E5, P.D5,
+    P.B4, 0, P.A4, P.Fs4, P.E4, 0, P.D4, 0,
+    P.D5, 0, P.E5, P.Fs5, P.A5, 0, P.Fs5, P.E5,
+    P.D5, 0, P.B4, P.A4, P.Fs4, 0, P.A4, P.B4,
+    P.D5, 0, P.B4, P.A4, P.Fs4, 0, P.E4, P.Fs4,
+    P.A4, 0, P.Fs4, P.E4, P.D4, 0, 0, 0,
+  ];
+  const BASS = [
+    P.D3, 0, 0, 0, 0, 0, 0, 0,
+    P.A2, 0, 0, 0, 0, 0, 0, 0,
+    P.B2, 0, 0, 0, 0, 0, 0, 0,
+    P.G2, 0, 0, 0, P.A2, 0, 0, 0,
+  ];
+
+  function effectiveGain() {
+    return (enabled ? volume : 0) * (ducked ? 0.25 : 1.0) * 0.28;
+  }
+
+  function ensureCtx() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) {
+        ctx = new AC();
+        masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(effectiveGain(), ctx.currentTime);
+        masterGain.connect(ctx.destination);
+      }
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      return ctx;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  let bgmAudio = null;
+  let useMp3Bgm = true;
+
+  function applyGain(ramp = 0.25) {
+    if (bgmAudio) {
+      bgmAudio.volume = Math.max(0, Math.min(1, (enabled ? volume : 0) * (ducked ? 0.22 : 1.0) * 0.55));
+    }
+    if (!ctx || !masterGain) return;
+    const now = ctx.currentTime;
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setTargetAtTime(effectiveGain(), now, ramp);
+  }
+
+  function playGuzheng(freq) {
+    if (!ctx || !masterGain || !freq) return;
+    const now = ctx.currentTime;
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc1.type = "triangle";
+    osc2.type = "sine";
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(freq * 2, now);
+
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(2400, now);
+    lp.frequency.exponentialRampToValueAtTime(520, now + 1.15);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.32, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.16, now);
+
+    osc1.connect(lp);
+    osc2.connect(g2);
+    g2.connect(lp);
+    lp.connect(g);
+    g.connect(masterGain);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 1.5);
+    osc2.stop(now + 1.5);
+  }
+
+  function playBassPad(freq) {
+    if (!ctx || !masterGain || !freq) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(380, now);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(masterGain);
+
+    osc.start(now);
+    osc.stop(now + 2.9);
+  }
+
+  function playFlute(freq) {
+    if (!ctx || !masterGain || !freq) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    lfo.frequency.setValueAtTime(5.2, now);
+    lfoGain.gain.setValueAtTime(3.5, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(1900, now);
+
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.25);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(masterGain);
+
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + 1.3);
+    lfo.stop(now + 1.3);
+  }
+
+  function tick() {
+    if (!enabled || !ctx || ctx.state !== "running") return;
+    const idx = step % MELODY.length;
+    const m = MELODY[idx];
+    const b = BASS[step % BASS.length];
+    if (m) {
+      playGuzheng(m);
+      if (idx % 8 === 0 && m >= P.D5) playFlute(m);
+    }
+    if (b) playBassPad(b);
+    step = (step + 1) % MELODY.length;
+  }
+
+  function startSynthFallback() {
+    useMp3Bgm = false;
+    const c = ensureCtx();
+    if (!c) return;
+    started = true;
+    applyGain(0.25);
+    if (!timer) {
+      tick();
+      timer = setInterval(tick, 440);
+    }
+  }
+
+  function startIfEnabled() {
+    if (!enabled) return;
+    if (useMp3Bgm) {
+      try {
+        if (!bgmAudio) {
+          bgmAudio = new Audio("/static/audio/bgm.mp3");
+          bgmAudio.loop = true;
+          bgmAudio.preload = "auto";
+          bgmAudio.onerror = () => startSynthFallback();
+        }
+        applyGain(0.25);
+        started = true;
+        const p = bgmAudio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => startSynthFallback());
+        }
+        return;
+      } catch (_) {
+        startSynthFallback();
+        return;
+      }
+    }
+    startSynthFallback();
+  }
+
+  function stopLoop() {
+    applyGain(0.15);
+    if (bgmAudio) {
+      try { bgmAudio.pause(); } catch (_) {}
+    }
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  // Browser autoplay unlock: start smoothly on first interaction if enabled
+  function unlock() {
+    if (enabled && !started) startIfEnabled();
+    else if (enabled && ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  }
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock, { passive: true });
+
+  function setEnabled(v) {
+    enabled = !!v;
+    try { localStorage.setItem(BGM_KEY, enabled ? "1" : "0"); } catch (_) {}
+    if (enabled) startIfEnabled();
+    else stopLoop();
+    updateBgmUI();
+  }
+
+  function setVolume(pct) {
+    const n = Math.max(0, Math.min(100, Number(pct) || 0));
+    volume = n / 100;
+    try { localStorage.setItem(VOL_KEY, String(volume)); } catch (_) {}
+    if (n > 0 && !enabled) setEnabled(true);
+    applyGain(0.08);
+    updateBgmUI();
+  }
+
+  function setDucked(d) {
+    ducked = !!d;
+    applyGain(0.2);
+  }
+
+  return {
+    isEnabled: () => enabled,
+    getVolumePct: () => Math.round(volume * 100),
+    setEnabled,
+    setVolume,
+    setDucked,
+  };
+})();
+
+function updateBgmUI() {
+  const on = BGMPlayer.isEnabled();
+  const pct = BGMPlayer.getVolumePct();
+  const b1 = document.getElementById("bgmToggleBtn");
+  const b2 = document.getElementById("mobileBgmBtn");
+  const sl = document.getElementById("bgmVolSlider");
+  const lb = document.getElementById("bgmVolLabel");
+  if (b1) b1.textContent = on ? "🎵 音乐" : "🎵 关";
+  if (b2) b2.textContent = on ? "🎵" : "🎵✕";
+  if (sl && Number(sl.value) !== pct) sl.value = String(pct);
+  if (lb) lb.textContent = `${pct}%`;
+}
+function toggleBgm() { BGMPlayer.setEnabled(!BGMPlayer.isEnabled()); }
+function setBgmVolume(v) { BGMPlayer.setVolume(v); }
+updateBgmUI();
+
+/* ================= WEBRTC FRIENDS VOICE CHAT ================= */
+const VoiceChat = (() => {
+  const ICE_SERVERS = [
+    { urls: "stun:stun.qq.com:3478" },
+    { urls: "stun:stun.miwifi.com:3478" },
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+  ];
+
+  let joined = false;
+  let joining = false;
+  let muted = false;
+  let myPeerId = "";
+  let joinedRoom = "";
+  let localStream = null;
+  let pollAbort = null;
+  let lastSignalId = 0;
+  let knownPeers = []; // [{peer_id, seat, nickname, muted}]
+  const pcs = new Map(); // remotePeerId -> { pc, pendingIce: [], audioEl, analyser, data }
+  let meterCtx = null;
+  let localAnalyser = null;
+  let localMeterData = null;
+  let meterTimer = null;
+  const speakingSet = new Set();
+
+  function genPeerId() {
+    const arr = new Uint8Array(6);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(arr);
+    else for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+    return "p" + Array.from(arr, b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function ensureMeterCtx() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!meterCtx) meterCtx = new AC();
+      if (meterCtx.state === "suspended") meterCtx.resume().catch(() => {});
+      return meterCtx;
+    } catch (_) { return null; }
+  }
+
+  function attachAnalyser(stream) {
+    const c = ensureMeterCtx();
+    if (!c || !stream) return null;
+    try {
+      const src = c.createMediaStreamSource(stream);
+      const an = c.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      return { analyser: an, data: new Uint8Array(an.fftSize) };
+    } catch (_) { return null; }
+  }
+
+  function rmsOf(anObj) {
+    if (!anObj) return 0;
+    anObj.analyser.getByteTimeDomainData(anObj.data);
+    let sum = 0;
+    for (let i = 0; i < anObj.data.length; i++) {
+      const v = (anObj.data[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.sqrt(sum / anObj.data.length);
+  }
+
+  function startMeter() {
+    if (meterTimer) return;
+    meterTimer = setInterval(() => {
+      if (!joined) return;
+      let changed = false;
+      const checkPeer = (pid, anObj, isMuted) => {
+        const talking = !isMuted && rmsOf(anObj) > 0.032;
+        const had = speakingSet.has(pid);
+        if (talking && !had) { speakingSet.add(pid); changed = true; }
+        else if (!talking && had) { speakingSet.delete(pid); changed = true; }
+      };
+      checkPeer(myPeerId, localAnalyser, muted);
+      for (const [pid, entry] of pcs.entries()) {
+        const peerMeta = knownPeers.find(x => x.peer_id === pid);
+        checkPeer(pid, entry.meter, peerMeta ? peerMeta.muted : false);
+      }
+      if (changed) renderVoiceUI();
+    }, 150);
+  }
+
+  function stopMeter() {
+    if (meterTimer) { clearInterval(meterTimer); meterTimer = null; }
+    speakingSet.clear();
+  }
+
+  async function postSignal(toId, type, payload) {
+    if (!joined || !joinedRoom) return;
+    try {
+      await fetch("/api/voice/signal", {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ room: joinedRoom, from: myPeerId, to: toId, type, payload }),
+      });
+    } catch (_) {}
+  }
+
+  function closePeer(remoteId) {
+    const entry = pcs.get(remoteId);
+    if (!entry) return;
+    if (entry.retryTimer) { clearTimeout(entry.retryTimer); entry.retryTimer = null; }
+    try { entry.pc.close(); } catch (_) {}
+    if (entry.audioEl && entry.audioEl.parentNode) entry.audioEl.parentNode.removeChild(entry.audioEl);
+    pcs.delete(remoteId);
+    speakingSet.delete(remoteId);
+  }
+
+  let audioBlocked = false;
+
+  function resumeRemoteAudios() {
+    let stillBlocked = false;
+    for (const entry of pcs.values()) {
+      if (entry.audioEl && entry.audioEl.paused) {
+        const p = entry.audioEl.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => { stillBlocked = true; });
+        }
+      }
+    }
+    if (meterCtx && meterCtx.state === "suspended") meterCtx.resume().catch(() => {});
+    if (audioBlocked && !stillBlocked) {
+      audioBlocked = false;
+      renderVoiceUI();
+    }
+  }
+  window.addEventListener("pointerdown", resumeRemoteAudios, { passive: true });
+  window.addEventListener("keydown", resumeRemoteAudios, { passive: true });
+
+  async function initiateOffer(remoteId, iceRestart = false) {
+    if (!joined) return;
+    const entry = ensurePeerConnection(remoteId);
+    try {
+      const offer = await entry.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      await entry.pc.setLocalDescription(offer);
+      await postSignal(remoteId, "offer", entry.pc.localDescription);
+    } catch (_) {}
+  }
+
+  function ensurePeerConnection(remoteId) {
+    const existing = pcs.get(remoteId);
+    if (existing && existing.pc.connectionState !== "closed") return existing;
+    if (existing) closePeer(remoteId);
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 4 });
+    const entry = { pc, pendingIce: [], audioEl: null, meter: null, state: "connecting", retryTimer: null, retries: 0 };
+    pcs.set(remoteId, entry);
+
+    if (localStream) {
+      for (const track of localStream.getTracks()) {
+        pc.addTrack(track, localStream);
+      }
+    }
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) postSignal(remoteId, "ice", ev.candidate.toJSON());
+    };
+
+    pc.ontrack = (ev) => {
+      const stream = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+      if (!entry.audioEl) {
+        const audio = document.createElement("audio");
+        audio.autoplay = true;
+        audio.playsInline = true;
+        audio.muted = false;
+        audio.volume = 1.0;
+        audio.srcObject = stream;
+        const box = document.getElementById("voiceAudioContainer");
+        if (box) box.appendChild(audio);
+        const p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            audioBlocked = true;
+            renderVoiceUI();
+          });
+        }
+        entry.audioEl = audio;
+        entry.meter = attachAnalyser(stream);
+      } else {
+        entry.audioEl.srcObject = stream;
+        entry.audioEl.play().catch(() => { audioBlocked = true; renderVoiceUI(); });
+      }
+      entry.state = "connected";
+      renderVoiceUI();
+    };
+
+    const handleState = () => {
+      const cs = pc.connectionState || pc.iceConnectionState;
+      const is = pc.iceConnectionState;
+      if (cs === "connected" || is === "connected" || is === "completed") {
+        entry.state = "connected";
+        entry.retries = 0;
+        if (entry.retryTimer) { clearTimeout(entry.retryTimer); entry.retryTimer = null; }
+        renderVoiceUI();
+      } else if (cs === "failed" || is === "failed" || cs === "disconnected" || is === "disconnected") {
+        entry.state = "reconnecting";
+        renderVoiceUI();
+        if (!entry.retryTimer && entry.retries < 4 && joined) {
+          const delay = cs === "failed" || is === "failed" ? 900 : 3200;
+          entry.retryTimer = setTimeout(() => {
+            entry.retryTimer = null;
+            if (!joined || !pcs.has(remoteId)) return;
+            const curIs = pc.iceConnectionState;
+            if (curIs === "connected" || curIs === "completed") return;
+            entry.retries += 1;
+            if (myPeerId < remoteId) {
+              // Initiator rebuilds or restarts ICE
+              if (entry.retries >= 2) {
+                closePeer(remoteId);
+                initiateOffer(remoteId, false);
+              } else {
+                initiateOffer(remoteId, true);
+              }
+            } else {
+              // Non-initiator asks initiator to re-offer (fixes reconnect deadlock!)
+              closePeer(remoteId);
+              postSignal(remoteId, "renegotiate", { reason: curIs });
+            }
+          }, delay);
+        }
+      }
+    };
+
+    pc.onconnectionstatechange = handleState;
+    pc.oniceconnectionstatechange = handleState;
+
+    return entry;
+  }
+
+  async function syncPeerList(peers) {
+    knownPeers = Array.isArray(peers) ? peers : [];
+    renderVoiceUI();
+    if (!joined) return;
+    const activeIds = new Set(knownPeers.map(p => p.peer_id));
+    for (const pid of Array.from(pcs.keys())) {
+      if (!activeIds.has(pid)) closePeer(pid);
+    }
+    for (const p of knownPeers) {
+      if (p.peer_id === myPeerId) continue;
+      if (!pcs.has(p.peer_id) && myPeerId < p.peer_id) {
+        // Deterministic initiator avoids SDP glare
+        await initiateOffer(p.peer_id, false);
+      }
+    }
+  }
+
+  async function handleSignal(sig) {
+    if (!joined || !sig || !sig.from || sig.from === myPeerId) return;
+    if (sig.type === "renegotiate") {
+      // Remote peer dropped & requested a fresh offer
+      if (myPeerId < sig.from) {
+        closePeer(sig.from);
+        await initiateOffer(sig.from, false);
+      }
+      return;
+    }
+    let entry = ensurePeerConnection(sig.from);
+    let pc = entry.pc;
+    try {
+      if (sig.type === "offer") {
+        // If existing PC is broken or stuck, recreate cleanly before answering
+        if (pc.signalingState !== "stable" || pc.iceConnectionState === "failed" || pc.connectionState === "failed") {
+          closePeer(sig.from);
+          entry = ensurePeerConnection(sig.from);
+          pc = entry.pc;
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+        for (const c of entry.pendingIce) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+        entry.pendingIce = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await postSignal(sig.from, "answer", pc.localDescription);
+      } else if (sig.type === "answer") {
+        if (pc.signalingState === "have-local-offer") {
+          await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+          for (const c of entry.pendingIce) await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          entry.pendingIce = [];
+        }
+      } else if (sig.type === "ice") {
+        if (pc.remoteDescription && pc.remoteDescription.type) {
+          await pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
+        } else {
+          entry.pendingIce.push(sig.payload);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function pollLoop() {
+    while (joined) {
+      pollAbort = new AbortController();
+      try {
+        const url = `/api/voice/poll?room=${encodeURIComponent(joinedRoom)}&peer_id=${encodeURIComponent(myPeerId)}&since=${lastSignalId}`;
+        const resp = await fetch(url, { headers: apiHeaders(), signal: pollAbort.signal });
+        if (!resp.ok) {
+          if (resp.status === 404) { await leave(false); break; }
+          await new Promise(r => setTimeout(r, 1500));
+          continue;
+        }
+        const data = await resp.json();
+        if (data.dissolved) { await leave(false); break; }
+        if (typeof data.last_id === "number" && data.last_id > lastSignalId) {
+          lastSignalId = data.last_id;
+        }
+        if (Array.isArray(data.peers)) await syncPeerList(data.peers);
+        if (Array.isArray(data.signals)) {
+          for (const s of data.signals) await handleSignal(s);
+        }
+      } catch (e) {
+        if (!joined) break;
+        await new Promise(r => setTimeout(r, 1200));
+      }
+    }
+  }
+
+  async function join() {
+    if (joined || joining) return;
+    if (!lastSnap || lastSnap.mode !== "friends") {
+      toast("请先进入好友联机房再开启语音通话");
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("当前浏览器不支持麦克风权限（需使用 HTTPS 访问）");
+      return;
+    }
+    joining = true;
+    renderVoiceUI();
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      myPeerId = genPeerId();
+      joinedRoom = currentRoom;
+      muted = false;
+      localAnalyser = attachAnalyser(localStream);
+
+      const resp = await fetch("/api/voice/join", {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          room: joinedRoom,
+          peer_id: myPeerId,
+          nickname: getSavedNickname() || "玩家",
+          muted: false,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.message || "加入语音失败");
+      }
+      joined = true;
+      lastSignalId = data.last_id || 0;
+      BGMPlayer.setDucked(true);
+      startMeter();
+      await syncPeerList(data.peers || []);
+      pollLoop();
+      toast("已加入房间语音，可与好友实时通话");
+    } catch (e) {
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      toast(e && e.message ? `无法开启语音：${e.message}` : "无法获取麦克风权限");
+    } finally {
+      joining = false;
+      renderVoiceUI();
+    }
+  }
+
+  async function leave(notifyServer = true) {
+    const wasJoined = joined;
+    const roomToLeave = joinedRoom;
+    const pidToLeave = myPeerId;
+    joined = false;
+    joining = false;
+    muted = false;
+    joinedRoom = "";
+    myPeerId = "";
+    if (pollAbort) { try { pollAbort.abort(); } catch (_) {} pollAbort = null; }
+    stopMeter();
+    for (const pid of Array.from(pcs.keys())) closePeer(pid);
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+      localStream = null;
+    }
+    localAnalyser = null;
+    BGMPlayer.setDucked(false);
+    if (wasJoined && notifyServer && roomToLeave && pidToLeave) {
+      try {
+        await fetch("/api/voice/leave", {
+          method: "POST",
+          headers: apiHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ room: roomToLeave, peer_id: pidToLeave }),
+        });
+      } catch (_) {}
+    }
+    renderVoiceUI();
+  }
+
+  async function toggleMute() {
+    if (!joined || !localStream) return;
+    muted = !muted;
+    localStream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+    if (muted) speakingSet.delete(myPeerId);
+    renderVoiceUI();
+    try {
+      await fetch("/api/voice/mute", {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ room: joinedRoom, peer_id: myPeerId, muted }),
+      });
+    } catch (_) {}
+  }
+
+  function renderVoiceUI() {
+    const pill = document.getElementById("voiceStatusPill");
+    const joinBtn = document.getElementById("voiceJoinBtn");
+    const muteBtn = document.getElementById("voiceMuteBtn");
+    const listEl = document.getElementById("voicePeersList");
+    const mobBtn = document.getElementById("mobileVoiceBtn");
+
+    const isFriends = !!(lastSnap && lastSnap.mode === "friends");
+    if (mobBtn) {
+      mobBtn.style.display = isFriends ? "" : "none";
+      mobBtn.textContent = joined ? (muted ? "🔇 闭麦" : "🎤 连麦中") : "🎙️ 语音";
+    }
+
+    if (pill) {
+      if (joining) pill.textContent = "连接中...";
+      else if (joined) pill.textContent = `已连麦 · ${knownPeers.length}人`;
+      else pill.textContent = knownPeers.length > 0 ? `${knownPeers.length}人在语音` : "未加入";
+    }
+    if (joinBtn) {
+      joinBtn.disabled = joining;
+      joinBtn.className = joined ? "pbtn danger" : "pbtn primary";
+      joinBtn.textContent = joined ? "📞 挂断语音" : "🎙️ 加入语音";
+    }
+    if (muteBtn) {
+      muteBtn.style.display = joined ? "" : "none";
+      muteBtn.className = muted ? "pbtn" : "pbtn gold";
+      muteBtn.textContent = muted ? "🔇 已闭麦" : "🎤 开麦中";
+    }
+    if (listEl) {
+      if (!knownPeers.length) {
+        listEl.innerHTML = `<div style="font-size:11px;color:#6f9487;">点击「加入语音」即可与同桌好友实时语音交流</div>`;
+      } else {
+        listEl.innerHTML = (audioBlocked ? `<button class="pbtn gold" style="margin-bottom:4px;" onclick="VoiceChat.resumeAudio()">🔊 点此恢复好友语音播放</button>` : "") + knownPeers.map(p => {
+          const isMe = p.peer_id === myPeerId;
+          const isSpk = speakingSet.has(p.peer_id);
+          const entry = pcs.get(p.peer_id);
+          const wind = p.seat >= 0 && p.seat < 4 ? `(${SEAT_WIND[p.seat]}) ` : "";
+          const cls = `voice-peer${isSpk ? " speaking" : ""}${p.muted ? " muted" : ""}`;
+          let stateTxt = p.muted ? "🔇 闭麦" : (isSpk ? "🔊 说话中" : "🎤 已连通");
+          if (!isMe && joined) {
+            if (!entry || entry.state === "connecting") stateTxt = "⏳ 连线中";
+            else if (entry.state === "reconnecting") stateTxt = "🔄 重连中";
+          } else if (!joined) {
+            stateTxt = p.muted ? "🔇 闭麦" : "🎤 在线";
+          }
+          return `<div class="${cls}"><span><span class="voice-dot"></span>${escapeHtml(wind + p.nickname)}${isMe ? " (我)" : ""}</span><span>${stateTxt}</span></div>`;
+        }).join("");
+      }
+    }
+  }
+
+  window.addEventListener("beforeunload", () => {
+    if (joined && joinedRoom && myPeerId && navigator.sendBeacon) {
+      const blob = new Blob([JSON.stringify({ room: joinedRoom, peer_id: myPeerId })], { type: "application/json" });
+      navigator.sendBeacon("/api/voice/leave", blob);
+    }
+  });
+
+  return {
+    toggleJoin: () => (joined ? leave(true) : join()),
+    toggleMute,
+    leave,
+    resumeAudio: resumeRemoteAudios,
+    syncFromSnapshot: (snap) => {
+      if (!snap || snap.mode !== "friends") {
+        if (joined) leave(true);
+        knownPeers = [];
+        renderVoiceUI();
+        return;
+      }
+      if (joined && joinedRoom !== snap.room_id) leave(true);
+      syncPeerList(snap.voice_peers || []);
+    },
+    isJoined: () => joined,
+  };
+})();
+
+function toggleMobileVoice() {
+  if (VoiceChat.isJoined()) VoiceChat.toggleMute();
+  else VoiceChat.toggleJoin();
+}
 
 /* Mobile Side-Panel Drawer */
 function toggleDrawer(open) {
@@ -1743,7 +3096,7 @@ function renderHint(h) {
   }).join("");
 }
 
-function renderRiver(elId, tiles, tileCls, isLastDiscarder) {
+function renderRiver(elId, tiles, tileCls, isLastDiscarder, animateLatest = false) {
   const box = document.getElementById(elId);
   box.innerHTML = "";
   for (let start = 0; start < tiles.length; start += 6) {
@@ -1753,11 +3106,191 @@ function renderRiver(elId, tiles, tileCls, isLastDiscarder) {
     slice.forEach((t, idx) => {
       const globalIdx = start + idx;
       const isLatest = isLastDiscarder && globalIdx === tiles.length - 1;
-      row.appendChild(makeTileEl(t, tileCls, isLatest ? "latest" : ""));
+      const cls = isLatest ? (animateLatest ? "latest river-drop" : "latest") : "";
+      row.appendChild(makeTileEl(t, tileCls, cls));
     });
     box.appendChild(row);
   }
 }
+
+/* ================= TABLE ACTION ANIMATION ENGINE ================= */
+const TableFX = (() => {
+  let lastDiscardAnimSeq = -1;
+  let lastGangRevealKey = "";
+  let prevMeldCounts = [0, 0, 0, 0];
+  let prevMeldRoundSig = "";
+
+  function seatToRel(seat) {
+    if (seat == null || seat < 0) return 0;
+    return (seat - relBaseSeat() + 4) % 4;
+  }
+
+  function shakeTable() {
+    const stage = document.getElementById("tableStage");
+    if (!stage) return;
+    stage.classList.remove("fx-shake");
+    void stage.offsetWidth;
+    stage.classList.add("fx-shake");
+    setTimeout(() => stage.classList.remove("fx-shake"), 360);
+  }
+
+  function showDiscard(seat, tileId) {
+    const layer = document.getElementById("fxLayer");
+    if (!layer || tileId == null || tileId < 0 || tileId >= 27) return;
+    const rel = seatToRel(seat);
+    const wrap = document.createElement("div");
+    wrap.className = `fx-discard-fly rel-${rel}`;
+    wrap.appendChild(makeTileEl(tileId, "sm"));
+    const tag = document.createElement("div");
+    tag.className = "fx-discard-tag";
+    tag.textContent = tileName(tileId);
+    wrap.appendChild(tag);
+    layer.appendChild(wrap);
+    setTimeout(() => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 600);
+  }
+
+  function spawnParticles(xPct, yPct, colors, count = 14) {
+    const layer = document.getElementById("fxLayer");
+    if (!layer) return;
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement("div");
+      p.className = "fx-particle";
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+      const dist = 55 + Math.random() * 95;
+      const dx = Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist;
+      const col = colors[i % colors.length];
+      p.style.left = `${xPct}%`;
+      p.style.top = `${yPct}%`;
+      p.style.color = col;
+      p.style.background = col;
+      p.style.width = `${5 + Math.random() * 5}px`;
+      p.style.height = p.style.width;
+      p.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+      p.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+      layer.appendChild(p);
+      setTimeout(() => { if (p.parentNode) p.parentNode.removeChild(p); }, 900);
+    }
+  }
+
+  function showCall(kind, seat, tiles = [], subText = "") {
+    const layer = document.getElementById("fxLayer");
+    if (!layer) return;
+    const MAP = {
+      chi:  { ch: "吃", cls: "fx-chi",  sub: "吃哒 · 顺子", shake: false, center: false, life: 1050, colors: ["#34d399", "#a7f3d0", "#fde047"], count: 12, vib: [14, 24, 18] },
+      peng: { ch: "碰", cls: "fx-peng", sub: "碰起 · 刻子", shake: true,  center: false, life: 1120, colors: ["#fbbf24", "#fef08a", "#fb923c"], count: 16, vib: [18, 28, 26] },
+      bu:   { ch: "补", cls: "fx-bu",   sub: "补张咯",     shake: false, center: false, life: 1180, colors: ["#38bdf8", "#bae6fd", "#fde047"], count: 16, vib: [16, 22, 22] },
+      gang: { ch: "杠", cls: "fx-gang", sub: "开杠咯 · 翻两张", shake: true,  center: true,  life: 1400, colors: ["#f87171", "#fde047", "#fb923c"], count: 24, vib: [24, 30, 34] },
+      hu:   { ch: "胡", cls: "fx-hu",   sub: "胡哒 · 霸得蛮！", shake: true,  center: true,  life: 1550, colors: ["#fde047", "#fb7185", "#fef9c3", "#34d399"], count: 32, vib: [25, 30, 35, 30, 48] },
+    };
+    const cfg = MAP[kind];
+    if (!cfg) return;
+
+    const rel = seatToRel(seat);
+    const posXY = cfg.center ? [50, 48] : ([[50, 68], [72, 50], [50, 28], [28, 50]][rel] || [50, 48]);
+    const burst = document.createElement("div");
+    burst.className = `fx-call-burst ${cfg.cls} ${cfg.center ? "center" : "rel-" + rel}`;
+
+    const r1 = document.createElement("div");
+    r1.className = "fx-ring";
+    const r2 = document.createElement("div");
+    r2.className = "fx-ring r2";
+    const stamp = document.createElement("div");
+    stamp.className = "fx-stamp";
+    stamp.textContent = cfg.ch;
+
+    const sub = document.createElement("div");
+    sub.className = "fx-sub-badge";
+    sub.textContent = subText || cfg.sub;
+
+    burst.appendChild(r1);
+    burst.appendChild(r2);
+    burst.appendChild(stamp);
+    burst.appendChild(sub);
+
+    const validTiles = (tiles || []).filter(t => t != null && t >= 0 && t < 27);
+    if (validTiles.length > 0) {
+      const tRow = document.createElement("div");
+      tRow.className = "fx-call-tiles";
+      for (const t of validTiles.slice(0, 4)) {
+        tRow.appendChild(makeTileEl(t, "sm"));
+      }
+      burst.appendChild(tRow);
+    }
+
+    layer.appendChild(burst);
+    spawnParticles(posXY[0], posXY[1], cfg.colors, cfg.count);
+    if (cfg.shake) shakeTable();
+    if (cfg.vib) SoundFX.haptic(cfg.vib);
+    setTimeout(() => { if (burst.parentNode) burst.parentNode.removeChild(burst); }, cfg.life);
+  }
+
+  function playEvent(ev, snap = null) {
+    if (!ev) return;
+    const kind = ev.kind;
+    if (kind === "discard") {
+      showDiscard(ev.seat, ev.tile);
+    } else if (kind === "chi" || kind === "peng" || kind === "bu" || kind === "gang" || kind === "hu") {
+      const st = snap && snap.state;
+      let tiles = ev.tile != null ? [ev.tile] : [];
+      let sub = "";
+      if (kind === "gang" && st && Array.isArray(st.target_tiles) && st.target_tiles.length >= 2) {
+        tiles = st.target_tiles;
+        sub = `开杠咯 · 翻两张 ${tiles.map(tileName).join(" / ")}`;
+      } else if (ev.tile != null && ev.tile >= 0) {
+        const pre = { chi: "吃哒", peng: "碰起", bu: "补张咯", gang: "开杠咯", hu: "胡哒 · 霸得蛮" }[kind] || "";
+        sub = `${pre} · ${ev.tile === 18 ? "么鸡" : tileName(ev.tile)}`;
+      }
+      showCall(kind, ev.seat, tiles, sub);
+    }
+  }
+
+  function playActionId(actionId, seat) {
+    if (actionId >= 0 && actionId < 27) showDiscard(seat, actionId);
+    else if (actionId >= 27 && actionId <= 29) showCall("chi", seat);
+    else if (actionId === 30) showCall("peng", seat);
+    else if (actionId >= 31 && actionId < 58) showCall("bu", seat, [actionId - 31], `补张 · ${tileName(actionId - 31)}`);
+    else if (actionId >= 58 && actionId < 85) showCall("gang", seat, [actionId - 58], `开杠 · ${tileName(actionId - 58)}`);
+    else if (actionId === 85) showCall("hu", seat);
+  }
+
+  function shouldAnimateRiver(ld) {
+    if (!ld || ld.claimed || !ld.seq) return false;
+    if (ld.seq !== lastDiscardAnimSeq) {
+      lastDiscardAnimSeq = ld.seq;
+      return true;
+    }
+    return false;
+  }
+
+  function checkGangReveal(snap) {
+    const st = snap && snap.state;
+    if (!st || st.is_terminal || st.phase !== "gang_reveal" || !st.target_tiles || st.target_tiles.length < 2) return;
+    const key = `${snap.room_id}:${snap.round_no}:${st.turn_count}:${st.target_tiles.join(",")}`;
+    if (key === lastGangRevealKey) return;
+    lastGangRevealKey = key;
+    showCall("gang", st.current_player, st.target_tiles, `开杠翻两张 · ${st.target_tiles.map(tileName).join(" / ")}`);
+  }
+
+  function getNewMeldFlags(snap) {
+    const st = snap && snap.state;
+    const sig = `${snap.room_id}:${snap.round_no}`;
+    if (!st || sig !== prevMeldRoundSig) {
+      prevMeldRoundSig = sig;
+      prevMeldCounts = st ? [0, 1, 2, 3].map(s => (st.melds[s] || []).length) : [0, 0, 0, 0];
+      return [false, false, false, false];
+    }
+    const flags = [0, 1, 2, 3].map(s => {
+      const curLen = (st.melds[s] || []).length;
+      const grew = curLen > prevMeldCounts[s];
+      prevMeldCounts[s] = curLen;
+      return grew;
+    });
+    return flags;
+  }
+
+  return { playEvent, playActionId, shouldAnimateRiver, checkGangReveal, getNewMeldFlags };
+})();
 
 function renderLobby(snap) {
   const ov = document.getElementById("lobbyOverlay");
@@ -1925,6 +3458,7 @@ function render(snap, force = false) {
   // Render lobby overlay if in friends lobby
   renderLobby(snap);
   renderSidePanel(snap);
+  VoiceChat.syncFromSnapshot(snap);
 
   const st = snap.state;
   if (!st) {
@@ -1939,24 +3473,69 @@ function render(snap, force = false) {
   document.getElementById("wallRem").textContent = st.wall_rem;
   document.getElementById("phaseText").textContent = PHASE_CN[st.phase] || st.phase;
 
-  // Sound cues for turn transition & new tile events
+  // Sound cues for turn transition & new tile / meld events (出牌/吃/碰/杠/胡)
   const evs = snap.events || [];
-  const evSig = `${snap.room_id}:${snap.round_no}:${evs.length}:${evs.length ? evs[evs.length - 1].text : ""}`;
-  if (lastEventSig && evSig !== lastEventSig && snap.status === "playing") {
-    SoundFX.playTileClack();
+  const roundSig = `${snap.room_id}:${snap.round_no}`;
+  const latestSeq = evs.length ? (evs[evs.length - 1].seq || 0) : 0;
+  let isBrandNewRound = false;
+  if (lastEventSig !== roundSig) {
+    // New room or new round: baseline seq without replaying history
+    isBrandNewRound = !!(lastEventSig && snap.status === "playing");
+    lastEventSig = roundSig;
+    window._lastSoundSeq = latestSeq;
+    if (isBrandNewRound) SoundFX.playShuffleDeal();
+  } else if (snap.status === "playing") {
+    const prevSeq = window._lastSoundSeq || 0;
+    const fresh = evs.filter(e => (e.seq || 0) > prevSeq);
+    if (fresh.length > 0) {
+      window._lastSoundSeq = fresh[fresh.length - 1].seq || latestSeq;
+      // Pick up to 3 most meaningful sounds so rapid AI chains feel crisp without overlapping spam
+      const prio = { hu: 5, gang: 4, bu: 4, peng: 3, chi: 2, discard: 1, haidi: 1 };
+      let toPlay = fresh;
+      if (fresh.length > 3) {
+        const calls = fresh.filter(e => (prio[e.kind] || 0) >= 2);
+        const lastEv = fresh[fresh.length - 1];
+        toPlay = [...calls.slice(-2), lastEv].filter((v, i, a) => a.indexOf(v) === i).slice(-3);
+      }
+      toPlay.forEach((ev, idx) => {
+        const delay = idx * 380;
+        if (delay === 0) {
+          SoundFX.playByKind(ev.kind, ev.tile, ev.seat);
+          TableFX.playEvent(ev, snap);
+        } else {
+          setTimeout(() => {
+            SoundFX.playByKind(ev.kind, ev.tile, ev.seat);
+            TableFX.playEvent(ev, snap);
+          }, delay);
+        }
+      });
+    }
   }
-  lastEventSig = evSig;
 
   const myTurn = !st.is_terminal && viewerSeat >= 0 && st.current_player === viewerSeat;
+  let isFreshDraw = false;
   if (myTurn && snap.status === "playing") {
     const turnKey = `${snap.room_id}:${snap.round_no}:${st.turn_count}:${st.phase}:${st.current_player}`;
     if (turnKey !== lastTurnSoundKey) {
       lastTurnSoundKey = turnKey;
-      if (st.phase === "play_turn") SoundFX.playTurnChime();
-      else SoundFX.playAlertCall();
+      if (st.phase === "play_turn") {
+        if (st.just_drew !== null && st.just_drew !== undefined) {
+          isFreshDraw = true;
+          SoundFX.playDrawTile();
+        }
+        SoundFX.playTurnChime();
+      } else {
+        SoundFX.playAlertCall();
+      }
     }
   } else if (!myTurn) {
     lastTurnSoundKey = "";
+  }
+
+  // Endgame atmospheric glow when <= 8 tiles remain in the wall
+  const stageEl = document.getElementById("tableStage");
+  if (stageEl) {
+    stageEl.classList.toggle("endgame-glow", !st.is_terminal && st.wall_rem <= 8);
   }
 
   // Turn banner (never leak which opponent is being prompted!)
@@ -1979,6 +3558,9 @@ function render(snap, force = false) {
   syncTimerFromSnap(snap, myTurn);
 
   const ld = snap.last_discard;
+  const animateRiverDrop = TableFX.shouldAnimateRiver(ld);
+  const newMeldFlags = TableFX.getNewMeldFlags(snap);
+  TableFX.checkGangReveal(snap);
 
   // Spotlight target tiles in center box during response phase
   const spot = document.getElementById("spotlightMini");
@@ -1999,28 +3581,32 @@ function render(snap, force = false) {
     const eCls = eScore > 0 ? "pos" : (eScore < 0 ? "neg" : "");
     const eStr = eScore >= 0 ? `+${eScore}` : `${eScore}`;
 
-    // Center box edge
+    // Center box edge (highlight active turn player during play_turn)
     const edgeEl = document.getElementById(`edge-${rel}`);
+    const edgeAct = !st.is_terminal && st.phase === "play_turn" && st.current_player === seat;
+    edgeEl.classList.toggle("active-edge", edgeAct);
     edgeEl.innerHTML = `<span class="wind-badge ${isOya ? "oya" : ""}">${isOya ? "庄" : SEAT_WIND[seat]}</span><span class="score-val ${eCls}">${eStr}</span>`;
 
     // River (6-per-row Konten-Dojo style) + highlight latest discarded tile
     const rCls = (rel === 0 || rel === 2) ? "river-tb" : "river-lr";
     const isLastDiscarder = !!(ld && !ld.claimed && ld.seat === seat);
-    renderRiver(`river-${rel}`, st.discards[seat], rCls, isLastDiscarder);
+    renderRiver(`river-${rel}`, st.discards[seat], rCls, isLastDiscarder, isLastDiscarder && animateRiverDrop);
 
     // Melds
     const meldsEl = document.getElementById(`melds-${rel}`);
     meldsEl.innerHTML = "";
     const isSide = (rel === 1 || rel === 3);
-    for (const m of st.melds[seat]) {
+    const seatMelds = st.melds[seat] || [];
+    seatMelds.forEach((m, mIdx) => {
       const grp = document.createElement("div");
-      grp.className = isSide ? "meld-col" : "meld-group";
+      const isNewMeld = newMeldFlags[seat] && mIdx === seatMelds.length - 1;
+      grp.className = (isSide ? "meld-col" : "meld-group") + (isNewMeld ? " meld-new" : "");
       const mCls = rel === 0 ? "sm" : (rel === 2 ? "meld-h" : (rel === 3 ? "meld-v left-rot" : "meld-v"));
       for (const t of m.tiles) {
         grp.appendChild(makeTileEl(t, mCls));
       }
       meldsEl.appendChild(grp);
-    }
+    });
 
     // Opponents (rel 1, 2, 3) — only glow active-turn during normal play_turn (never leak responses!)
     if (rel !== 0) {
@@ -2051,7 +3637,7 @@ function render(snap, force = false) {
       sb.innerHTML = `<span class="wind-badge ${isOya ? "oya" : ""}">${isOya ? "庄" : SEAT_WIND[seat]}</span>
         <strong>${escapeHtml(snap.names[seat])}</strong>
         <span style="color:#a7d5c5;">基分 ${bStr} ｜ 2鸟 <strong class="score-val ${eCls}">${eStr}</strong></span>${tags}`;
-      renderViewerHand(snap);
+      renderViewerHand(snap, isFreshDraw, isBrandNewRound);
     }
   }
 
@@ -2064,7 +3650,7 @@ function render(snap, force = false) {
   }
 }
 
-function renderViewerHand(snap) {
+function renderViewerHand(snap, isFreshDraw = false, isBrandNewRound = false) {
   const st = snap.state;
   const handEl = document.getElementById("hand-0");
   handEl.innerHTML = "";
@@ -2090,23 +3676,29 @@ function renderViewerHand(snap) {
   const bestHintAct = (hintEnabled && lastHint && lastHint.top_actions && lastHint.top_actions.length > 0)
     ? lastHint.top_actions[0].action : -1;
 
-  const addTile = (t, isDrawn) => {
+  const addTile = (t, isDrawn, idx) => {
     const isLegal = canDiscardNow && legalSet.has(t);
     let cls = "";
     if (isLegal) cls += " playable";
     else if (canDiscardNow) cls += " disabled";
     if (isDrawn) cls += " drawn-gap";
+    if (isDrawn && isFreshDraw) cls += " just-drew-anim";
+    else if (isBrandNewRound) cls += " deal-in";
     if (isLegal && bestHintAct === t) cls += " hint-pick";
 
     const el = makeTileEl(t, "lg", cls);
+    if (isBrandNewRound && !isDrawn) {
+      el.style.animationDelay = `${idx * 24}ms`;
+    }
     if (isLegal) {
-      el.onclick = () => sendAction(t, el);
+      el.onmouseenter = () => SoundFX.playHoverTick();
+      el.onclick = () => { SoundFX.haptic(12); sendAction(t, el); };
     }
     handEl.appendChild(el);
   };
 
-  tiles.forEach((t) => addTile(t, false));
-  if (drawnTile !== null) addTile(drawnTile, true);
+  tiles.forEach((t, idx) => addTile(t, false, idx));
+  if (drawnTile !== null) addTile(drawnTile, true, tiles.length);
 }
 
 function renderActions(snap) {
@@ -2179,7 +3771,8 @@ async function sendAction(actionId, clickedEl = null) {
   let optimistic = false;
   if (clickedEl && actionId >= 0 && actionId < 27) {
     clickedEl.classList.add("discarding");
-    SoundFX.playTileClack();
+    SoundFX.playActionId(actionId, viewerSeat);
+    TableFX.playActionId(actionId, viewerSeat);
     optimistic = true;
   }
   try {
@@ -2194,10 +3787,20 @@ async function sendAction(actionId, clickedEl = null) {
       toast(data.message || "非法操作");
       return;
     }
-    if (!optimistic) SoundFX.playTileClack();
-    // Prevent duplicate clack sound when render() sees our own newly recorded event
+    if (!optimistic) {
+      SoundFX.playActionId(actionId, viewerSeat);
+      TableFX.playActionId(actionId, viewerSeat);
+    }
+    // Advance sound seq past our own action so render() doesn't double-play it,
+    // while still playing any subsequent AI responses (e.g. AI 碰/杠/出牌)!
     const evs = data.events || [];
-    lastEventSig = `${data.room_id}:${data.round_no}:${evs.length}:${evs.length ? evs[evs.length - 1].text : ""}`;
+    const myLastEv = [...evs].reverse().find(e => e.seat === viewerSeat && e.action === actionId);
+    if (myLastEv && myLastEv.seq) {
+      window._lastSoundSeq = Math.max(window._lastSoundSeq || 0, myLastEv.seq);
+    } else if (actionId === 86) {
+      // Pass has no event entry; keep current seq so AI actions after pass still play
+    }
+    lastEventSig = `${data.room_id}:${data.round_no}`;
     lastSnap = data;
     lastHintKey = "";
     render(data);
@@ -2371,6 +3974,7 @@ async function exitFriendsRoom() {
 }
 
 function goSoloMode() {
+  VoiceChat.leave(true);
   currentRoom = "SOLO";
   viewerSeat = 0;
   shownTerminalRound = -1;
