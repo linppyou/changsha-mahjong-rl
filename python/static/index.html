@@ -1323,6 +1323,110 @@
     .lobby-card { padding: 14px; }
     .lobby-grid { grid-template-columns: 1fr; }
   }
+
+  /* Medium tile size for KaiGang & Qishou Hu showcases */
+  .tile.md {
+    width: 42px;
+    height: 57px;
+    border-bottom-width: 3.5px;
+    border-radius: 6px;
+    padding: 2px;
+  }
+
+  /* Floating KaiGang 2-tile reveal banner */
+  .kaigang-banner {
+    position: absolute;
+    top: 23%;
+    left: 50%;
+    transform: translate(-50%, -10px) scale(0.95);
+    z-index: 48;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    background: linear-gradient(155deg, rgba(16, 46, 36, 0.96), rgba(9, 24, 19, 0.96));
+    border: 1.5px solid rgba(245, 197, 66, 0.82);
+    border-radius: 14px;
+    padding: 10px 16px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.62), 0 0 24px rgba(245, 197, 66, 0.24);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 230px;
+  }
+  .kaigang-banner.show {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  .kaigang-head {
+    font-size: 13px;
+    font-weight: 800;
+    color: #fde68a;
+    letter-spacing: 0.4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .kaigang-tiles {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .kaigang-tile-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  .kaigang-tile-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #b9dfd1;
+  }
+  .kaigang-tile-tag.can-hu {
+    color: #fca5a5;
+  }
+  .kaigang-sub {
+    font-size: 11.5px;
+    color: #9ec8b8;
+  }
+
+  /* Qishou Hu showcase rows inside modal */
+  .qishou-item {
+    background: rgba(245, 197, 66, 0.10);
+    border: 1px solid rgba(245, 197, 66, 0.42);
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .qishou-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    font-size: 13.5px;
+  }
+  .qishou-pat-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: rgba(245, 197, 66, 0.24);
+    border: 1px solid rgba(245, 197, 66, 0.6);
+    color: #fde68a;
+    font-size: 11.5px;
+    font-weight: 800;
+    margin-left: 4px;
+  }
+  .qishou-tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
 </style>
 </head>
 <body data-tile-back="red">
@@ -1348,7 +1452,7 @@
 
       <!-- Top-Left Changsha Rule Reminder -->
       <div class="corner-rule">
-        <div><strong>长沙麻将 V1</strong> · 平胡258将(2分) · 大胡(7分)</div>
+        <div><strong>长沙麻将</strong> · 起手胡(2分) · 平胡258将(2分) · 大胡(7分)</div>
         <div style="color:#8eb3a5;font-size:11px;">方位抓2鸟(2<sup>m</sup>翻倍) · 经典过水 · 开杠翻两张</div>
       </div>
 
@@ -1416,6 +1520,9 @@
         </div>
         <div class="seat-bar" id="seatBar0"></div>
       </div>
+
+      <!-- Floating KaiGang 2-Tile Reveal Banner -->
+      <div class="kaigang-banner" id="kaiGangBanner"></div>
 
       <!-- Action Animation Overlay (Discard / 吃 / 碰 / 补张 / 开杠 / 胡) -->
       <div class="fx-layer" id="fxLayer"></div>
@@ -1554,6 +1661,20 @@
   </div>
 </div>
 
+<!-- Qishou Hu (Starting-Hand Hu) Modal -->
+<div id="qishouModal" class="modal-backdrop" onclick="if(event.target===this)closeQishou()">
+  <div class="modal">
+    <h2 id="qishouTitle">🎊 起手胡！</h2>
+    <p style="font-size:12px;color:#9fc4b6;margin-bottom:12px;">
+      长沙麻将起手胡（大四喜 / 板板胡 / 缺一色 / 六六顺）按小胡计分（每番每家 2 分，立即入账），牌局继续进行。
+    </p>
+    <div id="qishouBody"></div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+      <button class="pbtn gold" style="flex:0 0 auto;" onclick="closeQishou()">知道了，继续打牌 →</button>
+    </div>
+  </div>
+</div>
+
 <!-- Config Modal (SOLO mode only) -->
 <div id="configModal" class="modal-backdrop">
   <div class="modal">
@@ -1601,6 +1722,9 @@ let hintEnabled = false;
 let lastHint = null;
 let lastHintKey = "";
 let shownTerminalRound = -1;
+let shownQishouKey = "";
+let lastKaiGangBannerKey = "";
+let kaiGangBannerTimer = null;
 let lastTurnSoundKey = "";
 let lastEventSig = "";
 let lastLobbySig = "";
@@ -1909,7 +2033,7 @@ const SoundFX = (() => {
     else if (kind === "chi") playChi(seat);
     else if (kind === "peng") playPeng(seat);
     else if (kind === "bu") playGang(true, seat);
-    else if (kind === "gang") playGang(false, seat);
+    else if (kind === "gang" || kind === "gang_flip") playGang(false, seat);
     else if (kind === "hu") playHuVoice(seat);
     else if (kind === "haidi") { playTileClack(null, seat, false); speakCall(pickLine("haidi"), 1.22, 1.02); }
     else if (kind === "pass") playPass();
@@ -3241,18 +3365,22 @@ const TableFX = (() => {
     const kind = ev.kind;
     if (kind === "discard") {
       showDiscard(ev.seat, ev.tile);
-    } else if (kind === "chi" || kind === "peng" || kind === "bu" || kind === "gang" || kind === "hu") {
+    } else if (kind === "chi" || kind === "peng" || kind === "bu" || kind === "gang" || kind === "gang_flip" || kind === "hu") {
+      const fxKind = kind === "gang_flip" ? "gang" : kind;
       const st = snap && snap.state;
       let tiles = ev.tile != null ? [ev.tile] : [];
       let sub = "";
-      if (kind === "gang" && st && Array.isArray(st.target_tiles) && st.target_tiles.length >= 2) {
+      if (fxKind === "gang" && Array.isArray(ev.flipped) && ev.flipped.length >= 2) {
+        tiles = ev.flipped;
+        sub = `开杠翻两张 · ${tiles.map(tileName).join(" / ")}`;
+      } else if (fxKind === "gang" && st && Array.isArray(st.target_tiles) && st.target_tiles.length >= 2) {
         tiles = st.target_tiles;
         sub = `开杠咯 · 翻两张 ${tiles.map(tileName).join(" / ")}`;
       } else if (ev.tile != null && ev.tile >= 0) {
-        const pre = { chi: "吃哒", peng: "碰起", bu: "补张咯", gang: "开杠咯", hu: "胡哒 · 霸得蛮" }[kind] || "";
+        const pre = { chi: "吃哒", peng: "碰起", bu: "补张咯", gang: "开杠咯", hu: "胡哒 · 霸得蛮" }[fxKind] || "";
         sub = `${pre} · ${ev.tile === 18 ? "么鸡" : tileName(ev.tile)}`;
       }
-      showCall(kind, ev.seat, tiles, sub);
+      showCall(fxKind, ev.seat, tiles, sub);
     }
   }
 
@@ -3276,11 +3404,21 @@ const TableFX = (() => {
 
   function checkGangReveal(snap) {
     const st = snap && snap.state;
-    if (!st || st.is_terminal || st.phase !== "gang_reveal" || !st.target_tiles || st.target_tiles.length < 2) return;
-    const key = `${snap.room_id}:${snap.round_no}:${st.turn_count}:${st.target_tiles.join(",")}`;
-    if (key === lastGangRevealKey) return;
-    lastGangRevealKey = key;
-    showCall("gang", st.current_player, st.target_tiles, `开杠翻两张 · ${st.target_tiles.map(tileName).join(" / ")}`);
+    const kg = st && st.last_kai_gang;
+    if (!st || !kg || !Array.isArray(kg.flipped) || kg.flipped.length < 2) {
+      hideKaiGangBanner();
+      return;
+    }
+    const key = `${snap.room_id}:${snap.round_no}:${kg.seq}`;
+    const isRespondingFlip = !st.is_terminal && (st.phase === "respond_kai_gang_self" || st.phase === "respond_gang_pao");
+    if (key !== lastGangRevealKey) {
+      lastGangRevealKey = key;
+      const gangName = tileName(kg.gang_tile);
+      showCall("gang", kg.seat, kg.flipped, `开杠 ${gangName} · 翻出 ${kg.flipped.map(tileName).join(" / ")}`);
+      showKaiGangBanner(snap, kg, isRespondingFlip);
+    } else if (isRespondingFlip) {
+      showKaiGangBanner(snap, kg, true);
+    }
   }
 
   function getNewMeldFlags(snap) {
@@ -3501,7 +3639,7 @@ function render(snap, force = false) {
     if (fresh.length > 0) {
       window._lastSoundSeq = fresh[fresh.length - 1].seq || latestSeq;
       // Pick up to 3 most meaningful sounds so rapid AI chains feel crisp without overlapping spam
-      const prio = { hu: 5, gang: 4, bu: 4, peng: 3, chi: 2, discard: 1, haidi: 1 };
+      const prio = { hu: 5, gang: 4, gang_flip: 4, bu: 4, peng: 3, chi: 2, discard: 1, haidi: 1 };
       let toPlay = fresh;
       if (fresh.length > 3) {
         const calls = fresh.filter(e => (prio[e.kind] || 0) >= 2);
@@ -3653,6 +3791,7 @@ function render(snap, force = false) {
   }
 
   renderActions(snap);
+  checkQishouHu(snap);
 
   if (st.is_terminal && shownTerminalRound !== snap.round_no) {
     shownTerminalRound = snap.round_no;
@@ -3722,16 +3861,30 @@ function renderActions(snap) {
   const legal = st.legal_actions;
   const t0 = st.target_tiles && st.target_tiles.length > 0 ? st.target_tiles[0] : null;
 
-  // Show inline "WHO discarded WHICH tile" right inside the action bar during response phases
-  if (st.phase !== "play_turn" && t0 !== null && legal.length > 0) {
+  // Show inline "WHO discarded / KaiGang flipped WHICH tile(s)" right inside the action bar during response phases
+  if (st.phase !== "play_turn" && st.target_tiles && st.target_tiles.length > 0 && legal.length > 0) {
     const ld = snap.last_discard;
-    const who = (ld && ld.tile === t0 && ld.name) ? ld.name : "对手";
+    const kg = st.last_kai_gang;
+    let promptLabel = "对手 打出";
+    if (st.phase === "respond_kai_gang_self") {
+      promptLabel = "⚡ 开杠翻出两张";
+    } else if (st.phase === "respond_gang_pao") {
+      const kgWho = (kg && snap.names[kg.seat]) ? snap.names[kg.seat] : "对手";
+      promptLabel = `⚡ ${kgWho} 开杠翻出`;
+    } else if (st.phase === "respond_qiang_gang") {
+      promptLabel = "对手 加杠（可抢杠胡）";
+    } else {
+      const who = (ld && ld.tile === t0 && ld.name) ? ld.name : "对手";
+      promptLabel = `${who} 打出`;
+    }
     const tgt = document.createElement("div");
     tgt.className = "action-bar-target";
     const lbl = document.createElement("span");
-    lbl.textContent = `${who} 打出`;
+    lbl.textContent = promptLabel;
     tgt.appendChild(lbl);
-    tgt.appendChild(makeTileEl(t0, "sm", "latest"));
+    for (const t of st.target_tiles) {
+      tgt.appendChild(makeTileEl(t, "sm", "latest"));
+    }
     bar.appendChild(tgt);
   }
 
@@ -3825,6 +3978,8 @@ async function sendAction(actionId, clickedEl = null) {
 
 async function newRound(resetScores) {
   closeSettle();
+  closeQishou();
+  hideKaiGangBanner();
   const resp = await fetch("/api/room/new_round", {
     method: "POST",
     headers: apiHeaders({ "Content-Type": "application/json" }),
@@ -3836,11 +3991,124 @@ async function newRound(resetScores) {
     return;
   }
   shownTerminalRound = -1;
+  shownQishouKey = "";
   lastHintKey = "";
   lastSnap = data;
   render(data);
   if (hintEnabled) maybeFetchHint(data);
   toast(resetScores ? "已重置积分并开新局" : `第 ${data.round_no} 局开始`);
+}
+
+function showKaiGangBanner(snap, kg, keepPinned = false) {
+  const el = document.getElementById("kaiGangBanner");
+  if (!el || !kg || !Array.isArray(kg.flipped) || kg.flipped.length < 2) return;
+  const st = snap.state || {};
+  const who = (snap.names && snap.names[kg.seat]) ? snap.names[kg.seat] : `座位${kg.seat}`;
+  const gangStr = tileName(kg.gang_tile);
+  let sub = "两张翻牌均未成胡，已直接打入牌河";
+  if (!st.is_terminal && st.phase === "respond_kai_gang_self") {
+    sub = "🎉 杠上开花！开杠者可选择胡牌";
+  } else if (!st.is_terminal && st.phase === "respond_gang_pao") {
+    sub = "🔥 等待他家响应杠上炮";
+  } else if (st.is_terminal) {
+    sub = "本局已于开杠结算";
+  }
+  el.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "kaigang-head";
+  head.textContent = `⚡ ${who} 开杠【${gangStr}】· 翻出两张牌`;
+  el.appendChild(head);
+
+  const row = document.createElement("div");
+  row.className = "kaigang-tiles";
+  kg.flipped.forEach((t, idx) => {
+    const wrap = document.createElement("div");
+    wrap.className = "kaigang-tile-wrap";
+    wrap.appendChild(makeTileEl(t, "md", "latest"));
+    const tag = document.createElement("div");
+    const canHu = Array.isArray(kg.can_hu_self) && kg.can_hu_self[idx];
+    tag.className = "kaigang-tile-tag" + (canHu ? " can-hu" : "");
+    tag.textContent = canHu ? `${tileName(t)} · 可胡` : tileName(t);
+    wrap.appendChild(tag);
+    row.appendChild(wrap);
+  });
+  el.appendChild(row);
+
+  const subEl = document.createElement("div");
+  subEl.className = "kaigang-sub";
+  subEl.textContent = sub;
+  el.appendChild(subEl);
+
+  el.classList.add("show");
+  if (kaiGangBannerTimer) {
+    clearTimeout(kaiGangBannerTimer);
+    kaiGangBannerTimer = null;
+  }
+  if (!keepPinned) {
+    kaiGangBannerTimer = setTimeout(() => {
+      el.classList.remove("show");
+      kaiGangBannerTimer = null;
+    }, 5200);
+  }
+}
+
+function hideKaiGangBanner() {
+  if (kaiGangBannerTimer) {
+    clearTimeout(kaiGangBannerTimer);
+    kaiGangBannerTimer = null;
+  }
+  const el = document.getElementById("kaiGangBanner");
+  if (el) el.classList.remove("show");
+}
+
+function checkQishouHu(snap) {
+  if (!snap || snap.status !== "playing" || !snap.state || snap.state.is_terminal) return;
+  const qList = snap.qishou_hus || [];
+  if (!qList.some(q => q && q.count > 0)) return;
+  const key = `${snap.room_id}:${snap.round_no}`;
+  if (key === shownQishouKey) return;
+  shownQishouKey = key;
+  showQishouModal(snap);
+}
+
+function showQishouModal(snap) {
+  const qList = snap.qishou_hus || [];
+  const qRew = snap.qishou_rewards || [0, 0, 0, 0];
+  const body = document.getElementById("qishouBody");
+  const title = document.getElementById("qishouTitle");
+  if (!body || !title) return;
+  title.textContent = `🎊 第 ${snap.round_no} 局 · 起手胡！`;
+  body.innerHTML = "";
+  qList.forEach((q, seat) => {
+    if (!q || !q.count) return;
+    const item = document.createElement("div");
+    item.className = "qishou-item";
+    const head = document.createElement("div");
+    head.className = "qishou-item-head";
+    const left = document.createElement("div");
+    left.innerHTML = `<strong>${escapeHtml(snap.names[seat])}</strong>` +
+      (q.patterns || []).map(p => `<span class="qishou-pat-pill">${escapeHtml(p)}</span>`).join("");
+    const right = document.createElement("div");
+    const net = qRew[seat] || 0;
+    right.innerHTML = `<strong style="color:#fde68a;">+${6 * q.count} 分</strong> <span style="font-size:11.5px;color:#9fc4b6;">(本项净得 ${net >= 0 ? "+" : ""}${net})</span>`;
+    head.appendChild(left);
+    head.appendChild(right);
+    item.appendChild(head);
+
+    const tilesDiv = document.createElement("div");
+    tilesDiv.className = "qishou-tiles";
+    for (const t of (q.revealed_tiles || [])) {
+      tilesDiv.appendChild(makeTileEl(t, "sm", "latest"));
+    }
+    item.appendChild(tilesDiv);
+    body.appendChild(item);
+  });
+  SoundFX.playWinFanfare();
+  document.getElementById("qishouModal").classList.add("show");
+}
+function closeQishou() {
+  const m = document.getElementById("qishouModal");
+  if (m) m.classList.remove("show");
 }
 
 function showSettlement(snap) {
@@ -3856,6 +4124,15 @@ function showSettlement(snap) {
       : `🎉 第 ${snap.round_no} 局 · ${winNames} 胡牌（${snap.names[o.loser]} 点炮）`;
   }
   let html = "";
+  const qList = snap.qishou_hus || [];
+  const qRew = snap.qishou_rewards || [0, 0, 0, 0];
+  if (qList.some(q => q && q.count > 0)) {
+    const qDesc = qList
+      .map((q, idx) => (q && q.count > 0) ? `${escapeHtml(snap.names[idx])}【${escapeHtml(q.patterns.join("+"))}】(${qRew[idx] >= 0 ? "+" : ""}${qRew[idx]})` : "")
+      .filter(Boolean)
+      .join(" ； ");
+    html += `<div class="bird-box">🎊 <strong>本局起手胡（开局已计入累计分）：</strong>${qDesc}</div>`;
+  }
   if (!o.is_draw && o.bird_values && o.bird_values.length > 0) {
     const birdDesc = o.bird_values.map((v, i) => `点数 ${v} → 中 ${escapeHtml(snap.names[o.bird_seats[i]])}`).join(" ； ");
     html += `<div class="bird-box">🕊️ <strong>方位抓 2 鸟（2<sup>m</sup> 翻倍）：</strong>${birdDesc}</div>`;

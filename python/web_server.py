@@ -23,6 +23,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import numpy as np
+
+try:
+    import onnxruntime as ort
+except ImportError:
+    ort = None  # type: ignore[assignment]
+
 try:
     import torch
     import torch.nn.functional as F
@@ -36,6 +43,41 @@ except ImportError:
 import csmj_core
 
 _no_grad = torch.no_grad() if torch is not None else (lambda fn: fn)
+
+
+def _softmax_np(logits: np.ndarray) -> np.ndarray:
+    shifted = logits - np.max(logits)
+    exps = np.exp(shifted)
+    s = float(np.sum(exps))
+    return exps / s if s > 0.0 else np.full_like(exps, 1.0 / max(1, exps.size))
+
+
+class OnnxPolicyModel:
+    """Lightweight CPU ONNX Runtime inference wrapper (no PyTorch dependency)."""
+
+    def __init__(self, path: Path, intra_threads: int = 2) -> None:
+        if ort is None:
+            raise RuntimeError("onnxruntime is not installed")
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = intra_threads
+        opts.inter_op_num_threads = 1
+        self.path = path
+        self.sess = ort.InferenceSession(
+            str(path),
+            sess_options=opts,
+            providers=["CPUExecutionProvider"],
+        )
+        self._dummy_oo = np.zeros((1, 111, 27), dtype=np.float32)
+
+    def actor_logits_np(self, actor_obs: np.ndarray) -> np.ndarray:
+        ao = np.ascontiguousarray(actor_obs[None, :, :], dtype=np.float32)
+        return self.sess.run(["logits"], {"actor_obs": ao, "oracle_obs": self._dummy_oo})[0][0]
+
+    def actor_and_value_np(self, actor_obs: np.ndarray, oracle_obs: np.ndarray) -> tuple[np.ndarray, float]:
+        ao = np.ascontiguousarray(actor_obs[None, :, :], dtype=np.float32)
+        oo = np.ascontiguousarray(oracle_obs[None, :, :], dtype=np.float32)
+        logits, val = self.sess.run(["logits", "value"], {"actor_obs": ao, "oracle_obs": oo})
+        return logits[0], float(val[0])
 
 SUIT_NAMES = ("万", "筒", "条")
 CN_NUMS = ("一", "二", "三", "四", "五", "六", "七", "八", "九")
@@ -72,11 +114,18 @@ def action_label(a: int, target_tile: int | None = None) -> str:
 
 
 class ModelRegistry:
-    """Holds loaded PyTorch ActorCritic models for millisecond inference."""
+    """Holds loaded ActorCritic models (ONNX Runtime CPU or PyTorch GPU/CPU) for millisecond inference."""
 
-    def __init__(self, device: object, runs_dir: Path) -> None:
+    def __init__(
+        self,
+        device: object,
+        runs_dir: Path,
+        models_dir: Path | None = None,
+        backend: str = "auto",
+    ) -> None:
         self.device = device
-        self.models: dict[str, ChangshaActorCritic] = {}
+        self.models: dict[str, object] = {}
+        self.backends: dict[str, str] = {}
         self.labels: dict[str, str] = {
             "human": "真人玩家",
             "heuristic": "规则牌效机器",
@@ -134,18 +183,54 @@ class ModelRegistry:
                 runs_dir / "bc_routeA" / "bc_latest.pt",
             ),
         ]
-        if torch is not None and load_model_from_checkpoint is not None:
-            for key, label, short_name, desc, path in candidates:
-                if path.exists():
-                    model, _ = load_model_from_checkpoint(str(path), device)
-                    model.eval()
-                    self.models[key] = model
-                    self.labels[key] = label
-                    self.short_names[key] = short_name
-                    self.descriptions[key] = desc
-                    print(f"[WebServer] Loaded model '{key}' ({label}) from {path}")
-        else:
-            print("[WebServer] PyTorch not installed; running in lightweight heuristic-only mode.")
+
+        has_torch = torch is not None and load_model_from_checkpoint is not None
+        has_cuda = has_torch and str(device).startswith("cuda")
+        has_ort = ort is not None
+
+        for key, label, short_name, desc, pt_path in candidates:
+            onnx_path = (models_dir / f"{key}.onnx") if models_dir is not None else None
+            onnx_exists = bool(onnx_path is not None and onnx_path.exists())
+            pt_exists = pt_path.exists()
+
+            chosen = None
+            if backend == "onnx":
+                if has_ort and onnx_exists:
+                    chosen = "onnx"
+            elif backend == "torch":
+                if has_torch and pt_exists:
+                    chosen = "torch"
+            else:
+                # auto: prefer PyTorch GPU when local CUDA + .pt exist; otherwise ONNX CPU; otherwise PyTorch CPU
+                if has_cuda and pt_exists:
+                    chosen = "torch"
+                elif has_ort and onnx_exists:
+                    chosen = "onnx"
+                elif has_torch and pt_exists:
+                    chosen = "torch"
+
+            if chosen == "onnx" and onnx_path is not None:
+                self.models[key] = OnnxPolicyModel(onnx_path)
+                self.backends[key] = "onnx"
+                self.labels[key] = label
+                self.short_names[key] = short_name
+                self.descriptions[key] = desc
+                print(f"[WebServer] Loaded ONNX model '{key}' ({label}) from {onnx_path}")
+            elif chosen == "torch":
+                model, _ = load_model_from_checkpoint(str(pt_path), device)
+                model.eval()
+                self.models[key] = model
+                self.backends[key] = f"torch:{device}"
+                self.labels[key] = label
+                self.short_names[key] = short_name
+                self.descriptions[key] = desc
+                print(f"[WebServer] Loaded PyTorch model '{key}' ({label}) from {pt_path}")
+
+        if not self.models:
+            print(
+                "[WebServer] No neural models loaded (install onnxruntime + download ONNX weights, "
+                "or provide PyTorch checkpoints); running in heuristic-only mode."
+            )
 
         self.default_ai = (
             "ach_v2_5m" if "ach_v2_5m" in self.models else
@@ -153,7 +238,8 @@ class ModelRegistry:
                 next(iter(self.models.keys())) if self.models else "heuristic"
             ))
         )
-        print(f"[WebServer] Default AI opponent: {self.default_ai} (device={device})")
+        active_be = self.backends.get(self.default_ai, "heuristic")
+        print(f"[WebServer] Default AI opponent: {self.default_ai} (backend={active_be})")
 
     def available_controllers(self) -> list[dict[str, str]]:
         out = [{
@@ -189,6 +275,13 @@ class ModelRegistry:
             return game.heuristic_action()
         model = self.models[model_key]
         _, actor_obs, _, mask = game.observe(-1)
+        if isinstance(model, OnnxPolicyModel):
+            raw_logits = model.actor_logits_np(actor_obs)
+            masked = np.where(mask, raw_logits, -1e9)
+            if deterministic:
+                return int(np.argmax(masked))
+            probs = _softmax_np(masked)
+            return int(np.random.choice(len(probs), p=probs))
         ao = torch.from_numpy(actor_obs).unsqueeze(0).to(self.device)
         mk = torch.from_numpy(mask).unsqueeze(0).to(self.device)
         logits = model.actor(ao).float().masked_fill(~mk, -1e9)
@@ -209,12 +302,18 @@ class ModelRegistry:
         if seat < 0 or not mask.any():
             return {"model": self.labels.get(key, key), "oracle_ev_base": None, "top_actions": []}
 
-        ao = torch.from_numpy(actor_obs).unsqueeze(0).to(self.device)
-        oo = torch.from_numpy(oracle_obs).unsqueeze(0).to(self.device)
-        mk = torch.from_numpy(mask).unsqueeze(0).to(self.device)
-        logits = model.actor(ao).float().masked_fill(~mk, -1e9)
-        probs = F.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
-        val = float(model.critic_value(ao, oo).item()) * 7.0  # unscale back to base points
+        if isinstance(model, OnnxPolicyModel):
+            raw_logits, raw_val = model.actor_and_value_np(actor_obs, oracle_obs)
+            masked = np.where(mask, raw_logits, -1e9)
+            probs = _softmax_np(masked)
+            val = float(raw_val) * 7.0
+        else:
+            ao = torch.from_numpy(actor_obs).unsqueeze(0).to(self.device)
+            oo = torch.from_numpy(oracle_obs).unsqueeze(0).to(self.device)
+            mk = torch.from_numpy(mask).unsqueeze(0).to(self.device)
+            logits = model.actor(ao).float().masked_fill(~mk, -1e9)
+            probs = F.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
+            val = float(model.critic_value(ao, oo).item()) * 7.0  # unscale back to base points
 
         state_obj = json.loads(game.state_json(viewer, False))
         t_list = state_obj.get("target_tiles", [])
@@ -281,6 +380,9 @@ class Room:
         self.saved_current_round: bool = False
         self.last_seed: int = 0
         self.last_discard: dict | None = None
+        self.qishou_hus: list[dict] = []
+        self.qishou_rewards: list[int] = [0, 0, 0, 0]
+        self._last_logged_kg_seq: int = 0
         self.turn_timeout_sec: float = 20.0
         self._turn_key: tuple | None = None
         self._turn_deadline: float | None = None
@@ -671,7 +773,28 @@ class Room:
         self.round_no += 1
         self.last_seed = int(seed) if seed is not None else random.randint(1, 2**31 - 1)
         self.game = csmj_core.PyGame(seed=self.last_seed, dealer=self.dealer)
+        init_st = json.loads(self.game.state_json(0, False))
+        self.qishou_hus = list(init_st.get("qishou_hus", []))
+        self.qishou_rewards = [int(x) for x in init_st.get("qishou_rewards", [0, 0, 0, 0])]
+        self._last_logged_kg_seq = 0
+
         self.events = [{"seat": self.dealer, "text": f"第 {self.round_no} 局开始，{self.names[self.dealer]} 坐庄"}]
+        if any(int(q.get("count", 0)) > 0 for q in self.qishou_hus):
+            for p in range(4):
+                self.cum_base[p] += self.qishou_rewards[p]
+                self.cum_eval[p] += self.qishou_rewards[p]
+            for p, q in enumerate(self.qishou_hus):
+                cnt = int(q.get("count", 0))
+                if cnt > 0:
+                    pats = " + ".join(q.get("patterns", []))
+                    self.events.append({
+                        "seat": p,
+                        "seq": 0,
+                        "kind": "qishou",
+                        "patterns": list(q.get("patterns", [])),
+                        "revealed_tiles": list(q.get("revealed_tiles", [])),
+                        "text": f"🎊 起手胡！{self.names[p]}【{pats}】(+{6 * cnt}分)",
+                    })
         self.action_history = []
         self.saved_current_round = False
         self.last_discard = None
@@ -807,6 +930,15 @@ class Room:
         elif action_id in (27, 28, 29, 30, 85) or (31 <= action_id < 85):
             if self.last_discard is not None:
                 self.last_discard["claimed"] = True
+        # Detect newly flipped KaiGang 2-tile event (works both immediately and after QiangGang Pass)
+        new_kg: dict | None = None
+        if self.game is not None:
+            st_after = json.loads(self.game.state_json(-1, False))
+            kg = st_after.get("last_kai_gang")
+            if isinstance(kg, dict) and int(kg.get("seq", 0)) > self._last_logged_kg_seq:
+                self._last_logged_kg_seq = int(kg["seq"])
+                new_kg = kg
+
         # Skip noisy Pass logs in UI ticker unless it's Hu-pass or Sea-pass
         if action_id != 86:
             suffix = " (超时自动)" if timeout_auto else ""
@@ -834,16 +966,37 @@ class Room:
             else:
                 kind = "other"
                 ev_tile = target_tile
-            self.events.append({
+            ev_obj: dict = {
                 "seat": seat,
                 "seq": len(self.action_history),
                 "kind": kind,
                 "action": action_id,
                 "tile": ev_tile,
                 "text": f"{self.names[seat]} {lbl}{suffix}",
+            }
+            if new_kg is not None and kind == "gang" and int(new_kg["seat"]) == seat:
+                f0, f1 = int(new_kg["flipped"][0]), int(new_kg["flipped"][1])
+                ev_obj["flipped"] = [f0, f1]
+                ev_obj["text"] += f" → 翻出【{tile_label(f0)}】【{tile_label(f1)}】"
+                new_kg = None
+            self.events.append(ev_obj)
+
+        if new_kg is not None:
+            kg_seat = int(new_kg["seat"])
+            kg_tile = int(new_kg["gang_tile"])
+            f0, f1 = int(new_kg["flipped"][0]), int(new_kg["flipped"][1])
+            self.events.append({
+                "seat": kg_seat,
+                "seq": len(self.action_history),
+                "kind": "gang_flip",
+                "action": 58 + kg_tile,
+                "tile": kg_tile,
+                "flipped": [f0, f1],
+                "text": f"{self.names[kg_seat]} 开杠 {tile_label(kg_tile)} → 翻出【{tile_label(f0)}】【{tile_label(f1)}】",
             })
-            if len(self.events) > 40:
-                self.events = self.events[-40:]
+
+        if len(self.events) > 40:
+            self.events = self.events[-40:]
 
     def _advance_ai_locked(self) -> None:
         if self.game is None:
@@ -901,6 +1054,8 @@ class Room:
                 "seats": self.seats,
                 "names": self.names,
                 "actions": self.action_history,
+                "qishou_hus": self.qishou_hus,
+                "qishou_rewards": self.qishou_rewards,
                 "outcome": outcome,
             }
             with open(self.replay_path, "a", encoding="utf-8") as f:
@@ -1000,6 +1155,8 @@ class Room:
                 "names": self.names,
                 "cum_base": self.cum_base,
                 "cum_eval": self.cum_eval,
+                "qishou_hus": self.qishou_hus,
+                "qishou_rewards": self.qishou_rewards,
                 "events": self.events[-18:],
                 "last_discard": self.last_discard,
                 "turn_timeout_sec": self.turn_timeout_sec,
@@ -1477,20 +1634,42 @@ def make_handler(app: ServerApp):
 def main() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     default_runs = repo_root / "runs"
+    default_models = repo_root / "models"
     p = argparse.ArgumentParser(description="Changsha Mahjong Human-vs-AI Web Table")
     p.add_argument("--host", type=str, default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--runs-dir", type=str, default=str(default_runs))
+    p.add_argument("--models-dir", type=str, default=str(default_models), help="Directory containing exported .onnx models")
+    p.add_argument("--backend", type=str, default="auto", choices=["auto", "onnx", "torch"], help="Inference backend preference")
+    p.add_argument("--auto-download", type=str, default="none", choices=["none", "flagship", "all"], help="Auto-download missing ONNX models from GitHub Release")
+    p.add_argument("--gh-mirror", type=str, default=os.environ.get("CSMJ_GH_MIRROR", ""), help="Optional GitHub mirror prefix for auto-download")
     p.add_argument("--replay-file", type=str, default=str(default_runs / "human_replays" / "replays.jsonl"))
     p.add_argument("--cpu", action="store_true", help="Force CPU inference")
     args = p.parse_args()
+
+    models_dir = Path(args.models_dir)
+    if args.auto_download != "none":
+        import sys
+        scripts_dir = str(repo_root / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from download_models import ensure_models, resolve_keys
+        try:
+            ensure_models(out_dir=models_dir, keys=resolve_keys(args.auto_download), mirror=args.gh_mirror)
+        except Exception as exc:
+            print(f"[WebServer] Warning: auto-download failed ({exc}); continuing with locally available models.")
 
     if torch is not None:
         device = torch.device("cpu" if args.cpu or not torch.cuda.is_available() else "cuda")
     else:
         device = "cpu"
     static_dir = Path(__file__).resolve().parent / "static"
-    registry = ModelRegistry(device=device, runs_dir=Path(args.runs_dir))
+    registry = ModelRegistry(
+        device=device,
+        runs_dir=Path(args.runs_dir),
+        models_dir=models_dir,
+        backend=args.backend,
+    )
     app = ServerApp(registry=registry, static_dir=static_dir, replay_path=Path(args.replay_file))
 
     server = ReusableThreadingHTTPServer((args.host, args.port), make_handler(app))

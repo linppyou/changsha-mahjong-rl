@@ -95,11 +95,28 @@ PYTHONPATH=python python python/arena.py \
   --ckpt-b runs/bc_v1/best.pt
 ```
 
-### 5. 启动 Web 对战与好友联机桌
+### 5. 轻量级部署 Web 对战桌（推荐：ONNX Runtime，无需安装 PyTorch / GPU）
+
+如果只运行 Web 牌桌（云服务器或个人电脑），无需安装数 GB 的 PyTorch，仅需安装 `numpy` + `onnxruntime`（约 15 MB），并从 GitHub Release 拉取无损 FP32 ONNX 权重即可满血运行 **5M 旗舰雀神** 与全套 AI 对手：
 
 ```bash
-PYTHONPATH=python python python/web_server.py --host 0.0.0.0 --port 8000
+# 1. 安装轻量推理依赖（无需 PyTorch / CUDA）
+pip install -r requirements-server.txt
+
+# 2. 从 GitHub Release 下载 ONNX 权重（flagship 仅下 5M 旗舰 ~39MB；all 下载全套 6 个 ~138MB）
+python scripts/download_models.py --models all
+# 国内网络可选加速镜像：
+# python scripts/download_models.py --models all --mirror https://gh-proxy.com/
+
+# 3. 启动牌桌（支持 --auto-download flagship/all 启动时自动拉取缺失模型）
+PYTHONPATH=python python python/web_server.py --host 0.0.0.0 --port 8000 --backend onnx
 ```
+
+> 若本地训练机已安装 PyTorch 且 `runs/` 下存在 `.pt` 权重，直接运行 `python python/web_server.py`（默认 `--backend auto`）会自动优先使用 GPU PyTorch 或回退至 `models/*.onnx`。  
+> 如需自行从训练好的 `.pt` 重新导出无损 FP32 ONNX 供 Release 发布：
+> ```bash
+> PYTHONPATH=python python scripts/export_onnx.py --runs-dir runs --out-dir release_models --verify
+> ```
 
 浏览器打开 `http://localhost:8000/` 即可开始人机对战或创建好友联机房间。  
 Windows + WSL2 用户也可直接运行 `.\scripts\start_public_table.ps1` 一键启动服务并通过 Cloudflare Quick Tunnel 生成公网邀请链接。

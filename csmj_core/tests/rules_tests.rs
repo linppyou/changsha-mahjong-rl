@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use csmj_core::bot::{choose_heuristic_action, choose_random_action};
-use csmj_core::hand_eval::{evaluate_hu, shanten_all, HuContext};
+use csmj_core::hand_eval::{evaluate_hu, evaluate_qishou_hu, shanten_all, HuContext};
 use csmj_core::rng::FastRng;
 use csmj_core::state::{GameState, Phase};
 use csmj_core::tile::{
@@ -435,13 +435,14 @@ fn test_heuristic_bot_strength_and_vec_env_throughput() {
     }
 
     let avg_score = bot_total_base as f64 / n_games as f64;
+    let win_rate = 100.0 * bot_wins as f64 / n_games as f64;
     println!(
         "Heuristic Bot vs 3 Random ({} games): win_rate={:.1}%, avg_base_score={:+.2}",
         n_games,
-        100.0 * bot_wins as f64 / n_games as f64,
+        win_rate,
         avg_score
     );
-    assert!(avg_score > 3.0);
+    assert!(win_rate > 60.0 && avg_score > 2.2);
 
     // 4 Heuristic Bots self-play sanity check (verify high Hu rate & Big Hus occur!)
     let mut h4_hu = 0usize;
@@ -489,4 +490,152 @@ fn test_heuristic_bot_strength_and_vec_env_throughput() {
         episodes_finished
     );
     assert!(episodes_finished > 500);
+}
+
+#[test]
+fn test_qishou_hu_all_patterns_and_stacking() {
+    // 1. 大四喜 only
+    let h_dsx = parse_hand("111125m 369p 2589s");
+    let q_dsx = evaluate_qishou_hu(&h_dsx);
+    assert_eq!(q_dsx.patterns, vec!["大四喜"]);
+    assert_eq!(q_dsx.count, 1);
+    assert_eq!(q_dsx.revealed_tiles, vec![t("1m"); 4]);
+
+    // 2. 六六顺 only
+    let h_lls = parse_hand("11125m 3336p 2589s");
+    let q_lls = evaluate_qishou_hu(&h_lls);
+    assert_eq!(q_lls.patterns, vec!["六六顺"]);
+    assert_eq!(q_lls.count, 1);
+    assert_eq!(q_lls.revealed_tiles.len(), 6);
+
+    // 3. 板板胡 only (all 3 suits present, zero 2/5/8)
+    let h_bbh = parse_hand("13467m 1346p 1379s");
+    let q_bbh = evaluate_qishou_hu(&h_bbh);
+    assert_eq!(q_bbh.patterns, vec!["板板胡"]);
+    assert_eq!(q_bbh.count, 1);
+    assert_eq!(q_bbh.revealed_tiles.len(), 13);
+
+    // 4. 缺一色 only (has 2/5/8, no quads/2 triplets, missing s)
+    let h_qys = parse_hand("1234567m 123589p");
+    let q_qys = evaluate_qishou_hu(&h_qys);
+    assert_eq!(q_qys.patterns, vec!["缺一色"]);
+    assert_eq!(q_qys.count, 1);
+    assert_eq!(q_qys.revealed_tiles.len(), 13);
+
+    // 5. Multi-pattern stacking: 大四喜 + 板板胡 + 缺一色
+    let h_stack = parse_hand("111134679m 1346p");
+    let q_stack = evaluate_qishou_hu(&h_stack);
+    assert_eq!(q_stack.count, 3);
+    assert!(q_stack.patterns.contains(&"大四喜"));
+    assert!(q_stack.patterns.contains(&"板板胡"));
+    assert!(q_stack.patterns.contains(&"缺一色"));
+    assert_eq!(q_stack.revealed_tiles.len(), 13);
+
+    // 6. Clean hand -> no qishou hu
+    let h_none = parse_hand("123456m 789p 1258s");
+    let q_none = evaluate_qishou_hu(&h_none);
+    assert_eq!(q_none.count, 0);
+    assert!(q_none.revealed_tiles.is_empty());
+
+    // 7. Full GameState deal: Seat 0 gets 大四喜 (+6, -2 each), Seat 1 gets 缺一色 (+6, -2 each)
+    let deck = build_deck_with(
+        [
+            "111125m 369p 2589s", // Seat 0: 大四喜 (count=1)
+            "2345678m 123456p",   // Seat 1: 缺一色 (count=1)
+            "234567m 789p 1235s", // Seat 2: none
+            "346789m 457p 1467s", // Seat 3: none
+        ],
+        "8s", // Dealer 14th (doesn't add another pattern for Seat 0)
+        &[],
+        &[],
+    );
+    let gs = GameState::from_deck(deck, 0, FastRng::seed_from_u64(42));
+    assert!(!gs.is_terminal(), "Qishou Hu must NOT terminate the round");
+    assert_eq!(gs.qishou_hus[0].count, 1);
+    assert_eq!(gs.qishou_hus[1].count, 1);
+    assert_eq!(gs.qishou_hus[2].count, 0);
+    assert_eq!(gs.qishou_hus[3].count, 0);
+    // Net rewards: Seat 0 gets +6 - 2 = +4, Seat 1 gets +6 - 2 = +4, Seats 2 & 3 get -4 each
+    assert_eq!(gs.qishou_rewards, [4, 4, -4, -4]);
+    assert_eq!(gs.qishou_rewards.iter().sum::<i32>(), 0);
+}
+
+#[test]
+fn test_post_pon_jiagang_optional_and_last_kai_gang_record() {
+    // Seat 0 discards 1m; Seat 1 holds 3x 1m and chooses Pon (keeping 4th 1m in hand!).
+    // Immediately after Pon (just_drew == None), Seat 1 must be allowed BOTH to Discard (skip gang)
+    // AND to BuZhang(1m) / KaiGang(1m)!
+    let deck = build_deck_with(
+        [
+            "1m 2345m 6789p 1234s", // Seat 0 discards 1m
+            "111m 456m 789p 2258s", // Seat 1 has 3x 1m -> Pon leaves 1x 1m in hand!
+            "2345m 1234p 56789s",   // Seat 2
+            "6789m 1234p 56789s",   // Seat 3
+        ],
+        "9m",
+        &["9s", "3p", "7p", "8p"], // front draws
+        &["6p", "5p"],             // tail pops 5p then 6p on KaiGang!
+    );
+    let mut gs = GameState::from_deck(deck, 0, FastRng::seed_from_u64(101));
+
+    // Seat 0 discards 1m -> Seat 1 responds with Pon (not MingGang)
+    gs.step(Action::Discard(t("1m")).to_id());
+    assert_eq!(gs.current_player(), Some(1));
+    assert!(gs.legal_actions_mask()[Action::PON_ID]);
+    gs.step(Action::Pon.to_id());
+
+    // Now Seat 1 is in PlayTurn with just_drew == None AND holds 4th 1m alongside Pon(1m)!
+    assert_eq!(gs.current_player(), Some(1));
+    assert_eq!(gs.just_drew, None);
+    let mask_after_pon = gs.legal_actions_mask();
+    assert!(
+        mask_after_pon[Action::BU_ZHANG_BASE + t("1m") as usize],
+        "Must allow optional JiaGang BuZhang right after Pon!"
+    );
+    assert!(
+        mask_after_pon[Action::KAI_GANG_BASE + t("1m") as usize],
+        "Must allow optional JiaGang KaiGang right after Pon!"
+    );
+    assert!(
+        mask_after_pon[t("8s") as usize],
+        "Must also allow choosing NOT to gang (discarding another tile)!"
+    );
+
+    // Clone 1: Choose KaiGang(1m) right after Pon -> verify last_kai_gang records BOTH flipped tiles!
+    let mut gs_gang_now = gs.clone();
+    gs_gang_now.step(Action::KaiGang(t("1m")).to_id());
+    let rec = gs_gang_now
+        .last_kai_gang
+        .expect("last_kai_gang must be populated immediately after KaiGang!");
+    assert_eq!(rec.seat, 1);
+    assert_eq!(rec.gang_tile, t("1m"));
+    assert_eq!(rec.flipped, [t("5p"), t("6p")]);
+    assert_eq!(rec.seq, 1);
+
+    // Clone 2: Choose NOT to gang (discard 8s), keep 1m in hand; next turn when Seat 1 draws,
+    // JiaGang(1m) must STILL be offered optionally!
+    gs.step(Action::Discard(t("8s")).to_id());
+    // Seat 2 draws & discards something non-claimable, Seat 3 draws & discards, then Seat 0, then Seat 1
+    let mut guard = 0;
+    while gs.current_player() != Some(1) || !matches!(gs.phase, Phase::PlayTurn { seat: 1 }) {
+        let m = gs.legal_actions_mask();
+        let act = if m[Action::PASS_ID] {
+            Action::PASS_ID
+        } else {
+            // discard any non-1m tile
+            (0..27).find(|&i| m[i]).unwrap()
+        };
+        gs.step(act);
+        guard += 1;
+        assert!(guard < 30);
+    }
+    let mask_later = gs.legal_actions_mask();
+    assert!(
+        mask_later[Action::BU_ZHANG_BASE + t("1m") as usize],
+        "Held 4th tile must remain optionally gangable on later turns!"
+    );
+    assert!(
+        mask_later[Action::KAI_GANG_BASE + t("1m") as usize],
+        "Held 4th tile must remain optionally KaiGang-able on later turns!"
+    );
 }

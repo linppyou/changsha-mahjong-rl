@@ -11,7 +11,7 @@
 //!     * `base_rewards`: clean zero-sum base score (2 / 7*k) for variance-free RL training
 //!     * `eval_rewards`: exact directional 2-bird (2^m) + Haidi 2x2-dice roll for evaluation
 
-use crate::hand_eval::{evaluate_hu, HuContext, HuResult};
+use crate::hand_eval::{evaluate_hu, evaluate_qishou_hu, HuContext, HuResult, QishouHuInfo};
 use crate::rng::FastRng;
 use crate::tile::{
     rank_of, tile_number, Action, Meld, MeldKind, Tile, TileCounts, NUM_ACTIONS, NUM_PLAYERS,
@@ -82,6 +82,15 @@ pub struct RoundOutcome {
     pub bird_values: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KaiGangFlipRecord {
+    pub seat: usize,
+    pub gang_tile: Tile,
+    pub flipped: [Tile; 2],
+    pub can_hu_self: [bool; 2],
+    pub seq: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct GameState {
     pub rng: FastRng,
@@ -97,6 +106,15 @@ pub struct GameState {
     pub gang_locked: [bool; NUM_PLAYERS],
     pub pass_hu_locked: [bool; NUM_PLAYERS],
     pub player_draws: [u16; NUM_PLAYERS],
+
+    /// Starting-hand Hu (起手胡) evaluations & zero-sum base payouts (2 pts per stack per loser).
+    /// Does NOT affect main-hand RL `outcome.base_rewards` or stop the round.
+    pub qishou_hus: [QishouHuInfo; NUM_PLAYERS],
+    pub qishou_rewards: [i32; NUM_PLAYERS],
+
+    /// Most recent KaiGang flip record (so UI can always show the 2 flipped tiles!).
+    pub last_kai_gang: Option<KaiGangFlipRecord>,
+    kai_gang_seq: u32,
 
     /// Tile just drawn on the current PlayTurn (`None` after Chi/Pon).
     pub just_drew: Option<Tile>,
@@ -143,6 +161,28 @@ impl GameState {
         let mut player_draws = [0u16; NUM_PLAYERS];
         player_draws[dealer] = 1;
 
+        // Evaluate Changsha starting-hand Hu (起手胡) for all 4 seats (zero-sum, 2 pts per stack per loser)
+        let qishou_hus: [QishouHuInfo; NUM_PLAYERS] = [
+            evaluate_qishou_hu(&hands[0]),
+            evaluate_qishou_hu(&hands[1]),
+            evaluate_qishou_hu(&hands[2]),
+            evaluate_qishou_hu(&hands[3]),
+        ];
+        let mut qishou_rewards = [0i32; NUM_PLAYERS];
+        for winner in 0..NUM_PLAYERS {
+            let cnt = qishou_hus[winner].count as i32;
+            if cnt > 0 {
+                let per_loser = 2 * cnt;
+                for loser in 0..NUM_PLAYERS {
+                    if loser == winner {
+                        continue;
+                    }
+                    qishou_rewards[loser] -= per_loser;
+                    qishou_rewards[winner] += per_loser;
+                }
+            }
+        }
+
         Self {
             rng,
             dealer,
@@ -155,6 +195,10 @@ impl GameState {
             gang_locked: [false; NUM_PLAYERS],
             pass_hu_locked: [false; NUM_PLAYERS],
             player_draws,
+            qishou_hus,
+            qishou_rewards,
+            last_kai_gang: None,
+            kai_gang_seq: 0,
             just_drew: Some(dealer_14th),
             is_sea_draw: false,
             any_meld_happened: false,
@@ -266,10 +310,32 @@ impl GameState {
                         }
                     }
                 } else {
-                    // Right after Chi or Pon: must discard a tile from hand
+                    // Right after Chi or Pon: player can discard any tile in hand,
+                    // AND (if not gang_locked) may ALSO choose to BuZhang / KaiGang any AnGang or JiaGang in hand!
                     for t in 0..NUM_TILE_TYPES {
                         if hand[t] > 0 {
                             mask[t] = true;
+                        }
+                    }
+                    if !self.gang_locked[s] && !self.is_sea_draw {
+                        let can_bu = self.wall_rem() >= 2;
+                        let can_kai = self.wall_rem() >= 3;
+                        if can_bu || can_kai {
+                            for t in 0..NUM_TILE_TYPES {
+                                let is_an = hand[t] == 4;
+                                let is_jia = hand[t] >= 1
+                                    && melds.iter().any(|m| {
+                                        m.kind == MeldKind::Pon && m.tile == t as Tile
+                                    });
+                                if is_an || is_jia {
+                                    if can_bu {
+                                        mask[Action::BU_ZHANG_BASE + t] = true;
+                                    }
+                                    if can_kai {
+                                        mask[Action::KAI_GANG_BASE + t] = true;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -573,7 +639,7 @@ impl GameState {
             });
             if is_kai_gang {
                 self.gang_locked[seat] = true;
-                self.trigger_kai_gang_flip(seat);
+                self.trigger_kai_gang_flip(seat, t);
             } else {
                 self.draw_bu_zhang_tile(seat);
             }
@@ -620,7 +686,7 @@ impl GameState {
 
         if is_kai_gang {
             self.gang_locked[seat] = true;
-            self.trigger_kai_gang_flip(seat);
+            self.trigger_kai_gang_flip(seat, t);
         } else {
             self.draw_bu_zhang_tile(seat);
         }
@@ -636,7 +702,7 @@ impl GameState {
         self.phase = Phase::PlayTurn { seat };
     }
 
-    fn trigger_kai_gang_flip(&mut self, seat: usize) {
+    fn trigger_kai_gang_flip(&mut self, seat: usize, gang_tile: Tile) {
         let t1 = self.draw_from_tail();
         let t2 = self.draw_from_tail();
         let flipped = [t1, t2];
@@ -652,6 +718,15 @@ impl GameState {
             test[flipped[i] as usize] += 1;
             can_hu[i] = evaluate_hu(&test, &self.melds[seat], ctx).can_hu;
         }
+
+        self.kai_gang_seq = self.kai_gang_seq.wrapping_add(1);
+        self.last_kai_gang = Some(KaiGangFlipRecord {
+            seat,
+            gang_tile,
+            flipped,
+            can_hu_self: can_hu,
+            seq: self.kai_gang_seq,
+        });
 
         if can_hu[0] || can_hu[1] {
             self.phase = Phase::RespondKaiGangSelf {
@@ -841,7 +916,7 @@ impl GameState {
                     self.any_meld_happened = true;
                     self.pass_hu_locked[p] = false;
                     self.gang_locked[p] = true;
-                    self.trigger_kai_gang_flip(p);
+                    self.trigger_kai_gang_flip(p, tile);
                     return;
                 }
                 _ => {}

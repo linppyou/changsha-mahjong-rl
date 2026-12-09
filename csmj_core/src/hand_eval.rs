@@ -676,3 +676,86 @@ pub fn shanten_all(counts: &TileCounts, melds: &[Meld]) -> ShantenBreakdown {
         qing_yi_se,
     }
 }
+
+// ============================================================================
+// Changsha Starting-Hand Hu (起手胡): 大四喜 / 板板胡 / 缺一色 / 六六顺
+// ============================================================================
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QishouHuInfo {
+    /// Matched pattern names (e.g., ["大四喜", "缺一色"]).
+    pub patterns: Vec<&'static str>,
+    /// Total stacked starting-hand Hu count (each counts as 1 PingHu = 2 pts per loser).
+    pub count: u8,
+    /// Proof tiles revealed to the table (quads/triplets, or full hand for 板板胡/缺一色).
+    pub revealed_tiles: Vec<Tile>,
+}
+
+/// Evaluate Changsha Mahjong starting-hand Hu patterns on a freshly dealt hand (13 or 14 tiles).
+pub fn evaluate_qishou_hu(counts: &TileCounts) -> QishouHuInfo {
+    let mut patterns: Vec<&'static str> = Vec::new();
+    let mut reveal_full = false;
+    let mut partial_reveal: Vec<Tile> = Vec::new();
+
+    // 1. 大四喜: 4 identical tiles (each quad counts +1)
+    // 4. 六六顺: 2 groups of triplets (count == 3; every 2 triplets counts +1)
+    let mut triplets: Vec<Tile> = Vec::new();
+    for t in 0..NUM_TILE_TYPES {
+        let c = counts[t];
+        if c == 4 {
+            patterns.push("大四喜");
+            for _ in 0..4 {
+                partial_reveal.push(t as Tile);
+            }
+        } else if c == 3 {
+            triplets.push(t as Tile);
+        }
+    }
+    let liuliu_pairs = triplets.len() / 2;
+    for k in 0..liuliu_pairs {
+        patterns.push("六六顺");
+        for &tt in &triplets[k * 2..k * 2 + 2] {
+            for _ in 0..3 {
+                partial_reveal.push(tt);
+            }
+        }
+    }
+
+    // 2. 板板胡: completely missing 2, 5, 8 across all suits
+    let has_any_258 = (0..NUM_TILE_TYPES).any(|t| counts[t] > 0 && is_258(t as Tile));
+    if !has_any_258 {
+        patterns.push("板板胡");
+        reveal_full = true;
+    }
+
+    // 3. 缺一色: missing at least one suit among 万/筒/条
+    let mut suit_sums = [0u8; 3];
+    for t in 0..NUM_TILE_TYPES {
+        suit_sums[t / 9] += counts[t];
+    }
+    if suit_sums.iter().any(|&s_sum| s_sum == 0) {
+        patterns.push("缺一色");
+        reveal_full = true;
+    }
+
+    let count = patterns.len() as u8;
+    let revealed_tiles = if count == 0 {
+        Vec::new()
+    } else if reveal_full {
+        let mut all = Vec::with_capacity(14);
+        for t in 0..NUM_TILE_TYPES {
+            for _ in 0..counts[t] {
+                all.push(t as Tile);
+            }
+        }
+        all
+    } else {
+        partial_reveal
+    };
+
+    QishouHuInfo {
+        patterns,
+        count,
+        revealed_tiles,
+    }
+}

@@ -1,0 +1,4 @@
+# Lightweight CPU-only server dependencies (no PyTorch / CUDA required!)
+# Install with: pip install -r requirements-server.txt
+numpy>=1.26
+onnxruntime>=1.17

@@ -19,6 +19,8 @@ scripts/bin/
 
 # Training artifacts, replays & logs
 runs/
+models/
+release_models/
 checkpoints/
 replays/
 *.pt

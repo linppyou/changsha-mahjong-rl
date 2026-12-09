@@ -428,6 +428,35 @@ fn serialize_state_json(gs: &GameState, viewer: i32, reveal_all: bool) -> String
     }
     let _ = write!(s, "\"legal_actions\":{:?},", legal_ids);
 
+    // Starting-hand Hu (起手胡) info & zero-sum rewards
+    s.push_str("\"qishou_hus\":[");
+    for p in 0..NUM_PLAYERS {
+        if p > 0 {
+            s.push(',');
+        }
+        let q = &gs.qishou_hus[p];
+        let _ = write!(
+            s,
+            "{{\"count\":{},\"patterns\":{:?},\"revealed_tiles\":{:?}}}",
+            q.count, q.patterns, q.revealed_tiles
+        );
+    }
+    let _ = write!(s, "],\"qishou_rewards\":{:?},", gs.qishou_rewards);
+
+    // Most recent KaiGang flip record (2 flipped tiles)
+    match gs.last_kai_gang {
+        Some(kg) => {
+            let _ = write!(
+                s,
+                "\"last_kai_gang\":{{\"seat\":{},\"gang_tile\":{},\"flipped\":{:?},\"can_hu_self\":{:?},\"seq\":{}}},",
+                kg.seat, kg.gang_tile, kg.flipped, kg.can_hu_self, kg.seq
+            );
+        }
+        None => {
+            s.push_str("\"last_kai_gang\":null,");
+        }
+    }
+
     // outcome (if terminal)
     if gs.is_terminal() {
         let o = &gs.outcome;
