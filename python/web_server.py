@@ -23,11 +23,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import torch
-import torch.nn.functional as F
+try:
+    import torch
+    import torch.nn.functional as F
+    from csmj_rl.model import ChangshaActorCritic, load_model_from_checkpoint
+except ImportError:
+    torch = None  # type: ignore[assignment]
+    F = None  # type: ignore[assignment]
+    ChangshaActorCritic = object  # type: ignore[assignment,misc]
+    load_model_from_checkpoint = None  # type: ignore[assignment]
 
 import csmj_core
-from csmj_rl.model import ChangshaActorCritic, load_model_from_checkpoint
+
+_no_grad = torch.no_grad() if torch is not None else (lambda fn: fn)
 
 SUIT_NAMES = ("万", "筒", "条")
 CN_NUMS = ("一", "二", "三", "四", "五", "六", "七", "八", "九")
@@ -66,7 +74,7 @@ def action_label(a: int, target_tile: int | None = None) -> str:
 class ModelRegistry:
     """Holds loaded PyTorch ActorCritic models for millisecond inference."""
 
-    def __init__(self, device: torch.device, runs_dir: Path) -> None:
+    def __init__(self, device: object, runs_dir: Path) -> None:
         self.device = device
         self.models: dict[str, ChangshaActorCritic] = {}
         self.labels: dict[str, str] = {
@@ -126,15 +134,18 @@ class ModelRegistry:
                 runs_dir / "bc_routeA" / "bc_latest.pt",
             ),
         ]
-        for key, label, short_name, desc, path in candidates:
-            if path.exists():
-                model, _ = load_model_from_checkpoint(str(path), device)
-                model.eval()
-                self.models[key] = model
-                self.labels[key] = label
-                self.short_names[key] = short_name
-                self.descriptions[key] = desc
-                print(f"[WebServer] Loaded model '{key}' ({label}) from {path}")
+        if torch is not None and load_model_from_checkpoint is not None:
+            for key, label, short_name, desc, path in candidates:
+                if path.exists():
+                    model, _ = load_model_from_checkpoint(str(path), device)
+                    model.eval()
+                    self.models[key] = model
+                    self.labels[key] = label
+                    self.short_names[key] = short_name
+                    self.descriptions[key] = desc
+                    print(f"[WebServer] Loaded model '{key}' ({label}) from {path}")
+        else:
+            print("[WebServer] PyTorch not installed; running in lightweight heuristic-only mode.")
 
         self.default_ai = (
             "ach_v2_5m" if "ach_v2_5m" in self.models else
@@ -172,7 +183,7 @@ class ModelRegistry:
         })
         return out
 
-    @torch.no_grad()
+    @_no_grad
     def pick_action(self, model_key: str, game: csmj_core.PyGame, deterministic: bool = True) -> int:
         if model_key == "heuristic" or model_key not in self.models:
             return game.heuristic_action()
@@ -186,7 +197,7 @@ class ModelRegistry:
         probs = torch.softmax(logits, dim=-1)
         return int(torch.multinomial(probs, num_samples=1).item())
 
-    @torch.no_grad()
+    @_no_grad
     def advise(self, model_key: str, game: csmj_core.PyGame, viewer: int) -> dict:
         key = model_key if model_key in self.models else self.default_ai
         if key not in self.models:
@@ -274,6 +285,12 @@ class Room:
         self._turn_key: tuple | None = None
         self._turn_deadline: float | None = None
 
+        # WebRTC voice chat state (friends mode)
+        self.voice_peers: dict[str, dict] = {}
+        self.rtc_signals: list[dict] = []
+        self.rtc_next_id: int = 1
+        self.rtc_cond = threading.Condition(self.lock)
+
         if mode == "friends":
             host_tok = secrets.token_urlsafe(24)
             nick = _sanitize_nickname(host_nickname, fallback="房主")
@@ -304,6 +321,127 @@ class Room:
             return f"你 ({dir_lbl})"
         lbl = self.registry.short_names.get(controller, self.registry.labels.get(controller, controller))
         return f"{dir_lbl} · {lbl}"
+
+    def _prune_voice_peers_locked(self) -> bool:
+        now = time.monotonic()
+        stale = [pid for pid, p in self.voice_peers.items() if now - p.get("last_seen", 0.0) > 45.0]
+        for pid in stale:
+            self.voice_peers.pop(pid, None)
+        return len(stale) > 0
+
+    def _voice_peers_public_locked(self) -> list[dict]:
+        self._prune_voice_peers_locked()
+        out = [
+            {
+                "peer_id": p["peer_id"],
+                "seat": p["seat"],
+                "nickname": p["nickname"],
+                "muted": bool(p.get("muted", False)),
+            }
+            for p in self.voice_peers.values()
+        ]
+        out.sort(key=lambda x: (x["seat"] if x["seat"] >= 0 else 99, x["peer_id"]))
+        return out
+
+    def voice_join(self, peer_id: str, nickname: str | None, muted: bool, token: str | None) -> tuple[bool, int, dict]:
+        with self.lock:
+            if self.mode != "friends":
+                return False, 400, {"ok": False, "message": "仅好友联机房支持语音通话"}
+            pid = re.sub(r"[^A-Za-z0-9_-]", "", str(peer_id or ""))[:32]
+            if not pid:
+                pid = secrets.token_hex(8)
+            seat = self.seat_for_token_locked(token)
+            nick = (
+                self.seat_nicknames[seat]
+                if 0 <= seat < 4 and self.seat_nicknames[seat]
+                else _sanitize_nickname(nickname, fallback="访客")
+            )
+            self.voice_peers[pid] = {
+                "peer_id": pid,
+                "seat": seat,
+                "nickname": nick,
+                "muted": bool(muted),
+                "last_seen": time.monotonic(),
+            }
+            peers = self._voice_peers_public_locked()
+            last_id = self.rtc_next_id - 1
+            self._bump_version_locked()
+            self.rtc_cond.notify_all()
+            return True, 200, {"ok": True, "peer_id": pid, "peers": peers, "last_id": last_id}
+
+    def voice_leave(self, peer_id: str) -> dict:
+        with self.lock:
+            removed = self.voice_peers.pop(str(peer_id or ""), None) is not None
+            peers = self._voice_peers_public_locked()
+            if removed:
+                self._bump_version_locked()
+                self.rtc_cond.notify_all()
+            return {"ok": True, "peers": peers}
+
+    def voice_mute(self, peer_id: str, muted: bool) -> dict:
+        with self.lock:
+            p = self.voice_peers.get(str(peer_id or ""))
+            if p is not None:
+                p["muted"] = bool(muted)
+                p["last_seen"] = time.monotonic()
+                self._bump_version_locked()
+                self.rtc_cond.notify_all()
+            return {"ok": True, "peers": self._voice_peers_public_locked()}
+
+    def voice_send_signal(self, from_id: str, to_id: str, sig_type: str, payload: object) -> tuple[bool, int, dict]:
+        with self.lock:
+            if self.mode != "friends":
+                return False, 400, {"ok": False, "message": "仅好友联机房支持语音信令"}
+            if from_id in self.voice_peers:
+                self.voice_peers[from_id]["last_seen"] = time.monotonic()
+            sig_id = self.rtc_next_id
+            self.rtc_next_id += 1
+            self.rtc_signals.append({
+                "id": sig_id,
+                "from": str(from_id),
+                "to": str(to_id),
+                "type": str(sig_type),
+                "payload": payload,
+                "ts": time.monotonic(),
+            })
+            if len(self.rtc_signals) > 240:
+                self.rtc_signals = self.rtc_signals[-240:]
+            self.rtc_cond.notify_all()
+            return True, 200, {"ok": True, "id": sig_id}
+
+    def voice_poll(self, peer_id: str, since_id: int, timeout: float = 15.0) -> dict:
+        pid = str(peer_id or "")
+        deadline = time.monotonic() + timeout
+        with self.rtc_cond:
+            if pid in self.voice_peers:
+                self.voice_peers[pid]["last_seen"] = time.monotonic()
+            while True:
+                pruned = self._prune_voice_peers_locked()
+                if pruned:
+                    self._bump_version_locked()
+                matched = [s for s in self.rtc_signals if s["id"] > since_id and s["to"] == pid]
+                if matched or self.dissolved or pid not in self.voice_peers:
+                    last_id = max([since_id] + [s["id"] for s in matched])
+                    return {
+                        "ok": True,
+                        "dissolved": self.dissolved,
+                        "signals": [
+                            {"id": s["id"], "from": s["from"], "type": s["type"], "payload": s["payload"]}
+                            for s in matched
+                        ],
+                        "peers": self._voice_peers_public_locked(),
+                        "last_id": last_id,
+                    }
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    return {
+                        "ok": True,
+                        "dissolved": self.dissolved,
+                        "signals": [],
+                        "peers": self._voice_peers_public_locked(),
+                        "last_id": since_id,
+                    }
+                self.rtc_cond.wait(timeout=min(rem, 5.0))
 
     def _bump_version_locked(self) -> None:
         self.version += 1
@@ -672,7 +810,38 @@ class Room:
         # Skip noisy Pass logs in UI ticker unless it's Hu-pass or Sea-pass
         if action_id != 86:
             suffix = " (超时自动)" if timeout_auto else ""
-            self.events.append({"seat": seat, "text": f"{self.names[seat]} {lbl}{suffix}"})
+            if 0 <= action_id < 27:
+                kind = "discard"
+                ev_tile = action_id
+            elif action_id in (27, 28, 29):
+                kind = "chi"
+                ev_tile = target_tile
+            elif action_id == 30:
+                kind = "peng"
+                ev_tile = target_tile
+            elif 31 <= action_id < 58:
+                kind = "bu"
+                ev_tile = action_id - 31
+            elif 58 <= action_id < 85:
+                kind = "gang"
+                ev_tile = action_id - 58
+            elif action_id == 85:
+                kind = "hu"
+                ev_tile = target_tile
+            elif action_id == 87:
+                kind = "haidi"
+                ev_tile = None
+            else:
+                kind = "other"
+                ev_tile = target_tile
+            self.events.append({
+                "seat": seat,
+                "seq": len(self.action_history),
+                "kind": kind,
+                "action": action_id,
+                "tile": ev_tile,
+                "text": f"{self.names[seat]} {lbl}{suffix}",
+            })
             if len(self.events) > 40:
                 self.events = self.events[-40:]
 
@@ -839,6 +1008,7 @@ class Room:
                 "ai_controllers": self.registry.available_ai_controllers(),
                 "default_ai_label": self.registry.labels.get(self.registry.default_ai, "AI 顾问"),
                 "hint_allowed": self.hint_allowed_locked(),
+                "voice_peers": self._voice_peers_public_locked() if self.mode == "friends" else [],
                 "state": game_state,
             }
 
@@ -975,6 +1145,23 @@ def make_handler(app: ServerApp):
                 self._serve_index_html()
                 return
 
+            if path.startswith("/static/audio/") and path.endswith(".mp3"):
+                rel = path[len("/static/audio/"):]
+                if ".." not in rel and not rel.startswith("/"):
+                    audio_path = (app.static_dir / "audio" / rel).resolve()
+                    audio_root = (app.static_dir / "audio").resolve()
+                    if str(audio_path).startswith(str(audio_root)) and audio_path.exists() and audio_path.is_file():
+                        data = audio_path.read_bytes()
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "audio/mpeg")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.send_header("Cache-Control", "public, max-age=604800")
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
+                self._send_json({"error": "Audio asset not found"}, status=404)
+                return
+
             if path.startswith("/static/tiles/") and path.endswith(".svg"):
                 fname = Path(path).name
                 svg_path = app.static_dir / "tiles" / fname
@@ -1059,6 +1246,17 @@ def make_handler(app: ServerApp):
                     pass
                 return
 
+            if path == "/api/voice/poll":
+                room_id = qs.get("room", [""])[0]
+                peer_id = qs.get("peer_id", [""])[0]
+                since_id = int(qs.get("since", ["0"])[0] or "0")
+                room = app.get_room(room_id)
+                if room is None:
+                    self._send_json({"ok": False, "dissolved": True, "signals": [], "peers": []}, status=404)
+                    return
+                self._send_json(room.voice_poll(peer_id, since_id, timeout=15.0))
+                return
+
             if path == "/api/hint":
                 room_id = qs.get("room", ["SOLO"])[0]
                 viewer = int(qs.get("seat", ["0"])[0])
@@ -1078,6 +1276,50 @@ def make_handler(app: ServerApp):
             path = parsed.path
             data = self._read_json()
             token = self._extract_token(data=data)
+
+            if path == "/api/voice/join":
+                room = app.get_room(data.get("room", ""))
+                if room is None:
+                    self._send_json({"ok": False, "message": "房间不存在"}, status=404)
+                    return
+                ok, code, payload = room.voice_join(
+                    peer_id=str(data.get("peer_id", "")),
+                    nickname=data.get("nickname"),
+                    muted=bool(data.get("muted", False)),
+                    token=token,
+                )
+                self._send_json(payload, status=code)
+                return
+
+            if path == "/api/voice/leave":
+                room = app.get_room(data.get("room", ""))
+                if room is None:
+                    self._send_json({"ok": True, "peers": []})
+                    return
+                self._send_json(room.voice_leave(str(data.get("peer_id", ""))))
+                return
+
+            if path == "/api/voice/mute":
+                room = app.get_room(data.get("room", ""))
+                if room is None:
+                    self._send_json({"ok": False, "message": "房间不存在"}, status=404)
+                    return
+                self._send_json(room.voice_mute(str(data.get("peer_id", "")), bool(data.get("muted", False))))
+                return
+
+            if path == "/api/voice/signal":
+                room = app.get_room(data.get("room", ""))
+                if room is None:
+                    self._send_json({"ok": False, "message": "房间不存在"}, status=404)
+                    return
+                ok, code, payload = room.voice_send_signal(
+                    from_id=str(data.get("from", "")),
+                    to_id=str(data.get("to", "")),
+                    sig_type=str(data.get("type", "")),
+                    payload=data.get("payload"),
+                )
+                self._send_json(payload, status=code)
+                return
 
             if path == "/api/room/create":
                 nickname = data.get("nickname")
@@ -1218,15 +1460,20 @@ def make_handler(app: ServerApp):
 
 
 def main() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    default_runs = repo_root / "runs"
     p = argparse.ArgumentParser(description="Changsha Mahjong Human-vs-AI Web Table")
     p.add_argument("--host", type=str, default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--runs-dir", type=str, default="/root/changsha-mahjong/runs")
-    p.add_argument("--replay-file", type=str, default="/root/changsha-mahjong/runs/human_replays/replays.jsonl")
+    p.add_argument("--runs-dir", type=str, default=str(default_runs))
+    p.add_argument("--replay-file", type=str, default=str(default_runs / "human_replays" / "replays.jsonl"))
     p.add_argument("--cpu", action="store_true", help="Force CPU inference")
     args = p.parse_args()
 
-    device = torch.device("cpu" if args.cpu or not torch.cuda.is_available() else "cuda")
+    if torch is not None:
+        device = torch.device("cpu" if args.cpu or not torch.cuda.is_available() else "cuda")
+    else:
+        device = "cpu"
     static_dir = Path(__file__).resolve().parent / "static"
     registry = ModelRegistry(device=device, runs_dir=Path(args.runs_dir))
     app = ServerApp(registry=registry, static_dir=static_dir, replay_path=Path(args.replay_file))
