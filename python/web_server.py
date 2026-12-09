@@ -1181,24 +1181,39 @@ def make_handler(app: ServerApp):
                 room_id = qs.get("room", ["SOLO"])[0]
                 viewer = int(qs.get("seat", ["0"])[0])
                 reveal = qs.get("reveal", ["0"])[0] == "1"
+                wait_raw = qs.get("wait_since", [None])[0]
                 since_raw = qs.get("since_version", [None])[0]
                 token = self._extract_token(qs=qs)
                 room = app.get_room(room_id)
                 if room is None:
                     self._send_json({"error": f"房间 {room_id} 不存在或已解散", "code": "ROOM_NOT_FOUND"}, status=404)
                     return
+
+                # Standard HTTP Long-Polling (100% proxy/Cloudflare-safe with exact Content-Length)
+                if wait_raw is not None:
+                    try:
+                        wait_ver = int(wait_raw)
+                        room.check_timeout()
+                        ver, dissolved = room.wait_for_version(wait_ver, timeout=18.0)
+                        if dissolved:
+                            self._send_json({"error": f"房间 {room_id} 已解散", "code": "ROOM_NOT_FOUND"}, status=404)
+                            return
+                        if ver == wait_ver:
+                            self._send_json({"unchanged": True, "version": ver})
+                            return
+                    except ValueError:
+                        pass
+
                 if since_raw is not None:
                     try:
                         since_ver = int(since_raw)
                         room.check_timeout()
                         if room.version == since_ver:
-                            self.send_response(HTTPStatus.NOT_MODIFIED)
-                            self.send_header("Content-Length", "0")
-                            self.send_header("Cache-Control", "no-store")
-                            self.end_headers()
+                            self._send_json({"unchanged": True, "version": room.version})
                             return
                     except ValueError:
                         pass
+
                 self._send_json(room.snapshot_for(viewer, reveal_all=reveal, token=token))
                 return
 

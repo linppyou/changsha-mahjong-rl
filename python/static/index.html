@@ -2961,63 +2961,77 @@ function relBaseSeat() { return viewerSeat >= 0 ? viewerSeat : 0; }
 function relToSeat(rel) { return (relBaseSeat() + rel) % 4; }
 
 let lastRenderedKey = "";
-let stateFetchInFlight = false;
-let sseSource = null;
-let sseConnected = false;
+let pollGen = 0;
+let pollAbort = null;
 
 function disconnectStream() {
-  if (sseSource) {
-    try { sseSource.close(); } catch (_) {}
-    sseSource = null;
+  pollGen += 1;
+  if (pollAbort) {
+    try { pollAbort.abort(); } catch (_) {}
+    pollAbort = null;
   }
-  sseConnected = false;
 }
 
 function connectStream() {
   disconnectStream();
-  if (typeof EventSource === "undefined") {
-    fetchState(false);
-    return;
-  }
-  const tok = getRoomToken(currentRoom);
-  const url = `/api/stream?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`
-    + (tok ? `&token=${encodeURIComponent(tok)}` : "");
-  const es = new EventSource(url);
-  sseSource = es;
-
-  es.addEventListener("open", () => {
-    sseConnected = true;
-  });
-  es.addEventListener("state", (ev) => {
-    sseConnected = true;
-    try {
-      const snap = JSON.parse(ev.data);
-      lastSnap = snap;
-      render(snap);
-      if (hintEnabled) maybeFetchHint(snap);
-    } catch (_) {}
-  });
-  es.addEventListener("dissolved", () => {
-    disconnectStream();
-    renderRoomNotFound(currentRoom);
-  });
-  es.onerror = () => {
-    sseConnected = false;
-  };
+  const myGen = pollGen;
+  longPollLoop(myGen);
 }
 
-async function fetchState(useSinceVersion = false) {
-  if (stateFetchInFlight) return;
-  stateFetchInFlight = true;
-  try {
-    let url = `/api/state?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`;
-    if (useSinceVersion && lastSnap && lastSnap.room_id === currentRoom && typeof lastSnap.version === "number") {
-      url += `&since_version=${lastSnap.version}`;
+async function longPollLoop(myGen) {
+  let firstFetch = true;
+  while (myGen === pollGen) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    pollAbort = ctrl;
+    const timeoutId = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 25000) : null;
+    try {
+      let url = `/api/state?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`;
+      if (!firstFetch && lastSnap && lastSnap.room_id === currentRoom && typeof lastSnap.version === "number") {
+        url += `&wait_since=${lastSnap.version}`;
+      }
+      const resp = await fetch(url, {
+        headers: apiHeaders(),
+        signal: ctrl ? ctrl.signal : undefined,
+        cache: "no-store",
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+      if (myGen !== pollGen) return;
+
+      if (resp.status === 404) {
+        renderRoomNotFound(currentRoom);
+        return;
+      }
+      if (!resp.ok) {
+        await new Promise(r => setTimeout(r, 800));
+        continue;
+      }
+      const data = await resp.json();
+      if (myGen !== pollGen) return;
+      firstFetch = false;
+
+      if (data && data.unchanged) {
+        continue;
+      }
+      if (data && data.room_id) {
+        lastSnap = data;
+        render(data);
+        if (hintEnabled) maybeFetchHint(data);
+      }
+    } catch (e) {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (myGen !== pollGen) return;
+      // Network hiccup or timeout -> retry cleanly after brief backoff
+      await new Promise(r => setTimeout(r, 600));
     }
-    const resp = await fetch(url, {
+  }
+}
+
+async function fetchState() {
+  try {
+    const resp = await fetch(`/api/state?room=${encodeURIComponent(currentRoom)}&seat=${Math.max(0, viewerSeat)}`, {
       headers: apiHeaders(),
+      cache: "no-store",
     });
-    if (resp.status === 304) return;
     if (resp.status === 404) {
       disconnectStream();
       renderRoomNotFound(currentRoom);
@@ -3028,10 +3042,7 @@ async function fetchState(useSinceVersion = false) {
     lastSnap = snap;
     render(snap);
     if (hintEnabled) maybeFetchHint(snap);
-  } catch (e) {
-  } finally {
-    stateFetchInFlight = false;
-  }
+  } catch (e) {}
 }
 
 function renderRoomNotFound(roomId) {
@@ -4177,11 +4188,8 @@ function copyInvite() {
   }
 }
 
-// Connect real-time SSE stream; fallback poll ONLY when SSE is disconnected!
+// Start proxy-safe HTTP Long-Polling loop (instant wake on any room change, 0 blind polling!)
 connectStream();
-setInterval(() => {
-  if (!sseConnected) fetchState(true);
-}, 2500);
 window.addEventListener("beforeunload", disconnectStream);
 </script>
 </body>
